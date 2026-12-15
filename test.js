@@ -88,4 +88,14 @@ assert(resHeat.status === 200, 'Heatmap responde 200 OK');
 const svgHeat = await resHeat.text();
 assert(svgHeat.includes('heat-cell') && svgHeat.includes('paint-order'), 'Heatmap renderiza células com contraste calculado');
 
+
+// 12. Tipo inválido é recusado com erro claro (não cai em gráfico genérico)
+const resInvalido = await worker.fetch(new Request('https://api.test/api/grafico?tipo=xyz&valores=10,20,30'));
+assert(resInvalido.status === 400, 'Tipo inválido responde 400');
+const bodyInvalido = await resInvalido.json();
+assert(bodyInvalido.ok === false && bodyInvalido.erro === 'tipo_invalido', 'Erro tipo_invalido claro');
+assert(Array.isArray(bodyInvalido.tipos_validos) && bodyInvalido.tipos_validos.includes('bar'), 'Lista tipos válidos');
+const resBarra = await worker.fetch(new Request('https://api.test/api/grafico?tipo=barra&valores=10,20,30'));
+assert(resBarra.status === 200, 'Alias barra responde 200');
+
 console.log(`\n🎉 Todos os ${pass} testes do GraficosPro passaram com 100% de sucesso!`);

@@ -4669,7 +4669,14 @@ export async function handleRequest(request, env = {}, ctx = {}) {
   }
   params = { ...inferredParams, ...queryParams, ...params };
 
-  const rawTipo = (params.tipo || url.searchParams.get('tipo') || 'area').toLowerCase().trim();
+  const rawTipo = String(params.tipo || url.searchParams.get('tipo') || 'area').toLowerCase().trim();
+  const TIPOS_VALIDOS = new Set(["80_20", "acoes", "aneis", "antes_depois", "area", "arvore", "badge", "bar", "bar_horizontal", "barra", "barra_progresso", "barras", "barras_empilhadas", "blocos", "bolhas", "box_plot", "boxplot", "brasil", "bullet", "caixas", "calendar", "calendar_heatmap", "calendario", "calor", "candles", "candlestick", "card", "cascata", "column", "coluna", "colunas", "colunas_empilhadas", "combo", "compliance", "conjuntos", "cotacao", "cronograma", "crypto", "dashboard", "degrau", "degraus", "demografia", "dispersao", "donut", "dre", "dumbbell", "fluxo", "funil", "funnel", "gantt", "gauge", "grade_waffle", "halteres", "hbar", "heatmap", "hierarquico", "horizontal", "kpi", "kpi_card", "line", "linha", "lollipop", "mapa", "mapa_brasil", "marcador", "matriz", "matriz_risco", "metrica", "misto", "moeda", "ohlc", "okr", "painel", "pareto", "pie", "piramide", "pirulito", "pizza", "polar", "progress", "progress_bar", "progresso", "pyramid", "radar", "radial", "radial_bar", "radial_rings", "ranking", "rings", "risco", "riscos", "risk_matrix", "rosca", "sankey", "scatter", "selo", "sensibilidade", "shields", "solar", "sparkline", "spider", "sprints", "stacked_bar", "step", "step_line", "sunburst", "target", "teia", "ticker", "tornado", "treemap", "ufs", "velocimetro", "venn", "waffle", "waffle_100", "waterfall"]);
+  if (!TIPOS_VALIDOS.has(rawTipo)) {
+    return new Response(JSON.stringify({ ok: false, erro: 'tipo_invalido', error: `Tipo de gráfico inválido: '${rawTipo}'. Consulte /api/grafico/tipos para os tipos aceitos.`, tipo_invalido: rawTipo, tipos_validos: CATALOGO_GRAFICOS.map(t => t.tipo), catalogo: '/api/grafico/tipos' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS_HEADERS }
+    });
+  }
   const tema = (params.tema || url.searchParams.get('tema') || 'dark').toLowerCase();
   const paleta = (params.paleta || url.searchParams.get('paleta') || url.searchParams.get('cor') || 'emerald').toLowerCase();
   const corPrimaria = params.corPrimaria || url.searchParams.get('cor_hex') || null;
@@ -4774,6 +4781,7 @@ export async function handleRequest(request, env = {}, ctx = {}) {
       break;
 
     case 'bar':
+    case 'barra':
     case 'column':
     case 'coluna':
     case 'barras':
