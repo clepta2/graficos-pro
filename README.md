@@ -1,10 +1,12 @@
-# Graficos Pro — SDK & API de Gráficos SVG Anycast (<3ms)
+# Graficos Pro — SDK & API de Gráficos SVG no Cloudflare Workers
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Edge Latency](https://img.shields.io/badge/Latency-%3C3ms-10b981.svg)](https://ponte.ozpro.com.br)
-[![Modelos](https://img.shields.io/badge/Modelos-39%20Tipos-38bdf8.svg)](https://ponte.ozpro.com.br/graficos)
+[![CI](https://github.com/clepta2/graficos-pro/actions/workflows/ci.yml/badge.svg)](https://github.com/clepta2/graficos-pro/actions/workflows/ci.yml)
+[![JavaScript](https://img.shields.io/badge/JavaScript-ES%20Modules-yellow.svg)](#)
+[![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-orange.svg)](#)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/Version-1.0.0-informational.svg)](package.json)
 
-Motor de **39 tipos de gráficos vetoriais SVG e cards KPI executados na borda Cloudflare Edge Anycast** com animações CSS nativas, zero dependências e renderização em `<3ms`.
+Motor de **39 tipos de gráficos vetoriais SVG e cards KPI executados na borda Cloudflare Edge Anycast** com animações CSS nativas e zero dependências.
 
 ---
 
@@ -55,9 +57,17 @@ Motor de **39 tipos de gráficos vetoriais SVG e cards KPI executados na borda C
 ## 🚀 Uso Direto em HTML (Zero JS no Cliente)
 
 ```html
-<!-- Gráfico de Área renderizado diretamente pela borda em <3ms -->
-<img src="https://ponte.ozpro.com.br/api/grafico?tipo=area&labels=Jan,Fev,Mar,Abr&valores=30,50,45,70&tema=dark" width="600" height="320" alt="Gráfico" />
+<!-- Gráfico de área renderizado pelo Worker -->
+<img src="https://graficos-pro-api.maputo2.workers.dev/api/grafico?tipo=area&labels=Jan,Fev,Mar,Abr&valores=30,50,45,70&tema=dark" width="600" height="320" alt="Gráfico" />
 ```
+
+---
+
+## 🛡️ Acesso e antiabuso
+
+- Leitura pública **sem chave obrigatória**: `GET https://graficos-pro-api.maputo2.workers.dev/api/grafico?tipo=area&labels=Jan,Fev&valores=30,50`
+- Proteção antiabuso no Cloudflare: limite por IP, cache de borda nas leituras e métodos de escrita (`PUT`/`DELETE`) respondem `405`.
+- Chave falsa não eleva limite. Não há rota `ponte.ozpro.com.br`.
 
 ---
 
