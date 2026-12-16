@@ -1964,7 +1964,7 @@ export class GraficosProEngine {
 
     let svgBoxes = '';
     boxes.forEach(b => {
-      const pct = ((b.val / total) * 100).toFixed(1);
+      const pct = ((b.val / total) * 100).toFixed(1).replace('.', ',');
       const textFill = getContrastTextColor(b.cor);
       const textHalo = getTextHaloStyle(textFill, '2.5px');
       svgBoxes += `
@@ -4715,6 +4715,11 @@ export async function handleRequest(request, env = {}, ctx = {}) {
       nome: `Série ${idx + 1}`,
       valores: parseNumberArray(part.trim())
     }));
+  }
+
+  if ((!valores || !valores.length) && Array.isArray(series) && series.length) {
+    const s0 = series[0] || {}; const v0 = s0.valores || s0.data || s0.values;
+    if (Array.isArray(v0) && v0.length) valores = v0.map(v => Number(v) || 0);
   }
 
   // Normalização de TODAS as opções granulares intuitivas
