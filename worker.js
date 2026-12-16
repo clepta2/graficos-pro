@@ -295,7 +295,7 @@ export function buildCardContainer({ width, height, t, bg, borda, raioBorda, vid
   ` : '';
 
   return {
-    svgStyle: `width:100%;height:auto;max-width:100%;display:block;aspect-ratio:${width}/${height};background:${finalBg};border-radius:${finalRadius}px;border:${finalBorder};${vidroStyle}${fontStyle}`,
+    svgStyle: `width:100%;height:100%;max-width:100%;max-height:100%;display:block;overflow:hidden;background:${finalBg};border-radius:${finalRadius}px;border:${finalBorder};${vidroStyle}${fontStyle}`,
     rectBg: `${autoCss}<rect class="auto-card-bg" width="${width}" height="${height}" rx="${finalRadius}" fill="${finalBg}" />`,
     finalBg,
     finalBorder,
@@ -799,12 +799,14 @@ export class GraficosProEngine {
       svgLegend = '<g class="chart-legend" transform="translate(' + (width - padding.right) + ', 30)">';
       let offset = 0;
       seriesList.slice().reverse().forEach((s) => {
-        const textLen = (s.nome || '').length * 7 + 24;
+        const nomeLeg = String(s.nome || '').length > 22 ? String(s.nome).slice(0, 21) + '…' : (s.nome || '');
+        const textLen = nomeLeg.length * 7 + 24;
+        if (offset + textLen > width - padding.left - padding.right) return;
         offset += textLen;
         svgLegend += `
           <g transform="translate(${-offset}, 0)">
             <circle cx="5" cy="-4" r="4.5" fill="${s.cor}" />
-            <text x="14" y="0" fill="${t.textPrimary}" font-size="11" font-weight="600">${escapeXml(s.nome)}</text>
+            <text x="14" y="0" fill="${t.textPrimary}" font-size="11" font-weight="600">${escapeXml(nomeLeg)}</text>
           </g>
         `;
       });
@@ -1026,12 +1028,14 @@ export class GraficosProEngine {
       svgLegend = '<g class="chart-legend" transform="translate(' + (width - padding.right) + ', 30)">';
       let offset = 0;
       seriesList.slice().reverse().forEach((s) => {
-        const textLen = (s.nome || '').length * 7 + 24;
+        const nomeLeg = String(s.nome || '').length > 22 ? String(s.nome).slice(0, 21) + '…' : (s.nome || '');
+        const textLen = nomeLeg.length * 7 + 24;
+        if (offset + textLen > width - padding.left - padding.right) return;
         offset += textLen;
         svgLegend += `
           <g transform="translate(${-offset}, 0)">
             <circle cx="5" cy="-4" r="4.5" fill="${s.cor}" />
-            <text x="14" y="0" fill="${t.textPrimary}" font-size="11" font-weight="600">${escapeXml(s.nome)}</text>
+            <text x="14" y="0" fill="${t.textPrimary}" font-size="11" font-weight="600">${escapeXml(nomeLeg)}</text>
           </g>
         `;
       });
@@ -1105,7 +1109,15 @@ export class GraficosProEngine {
     const hasLegend = posicaoLegenda !== 'none' && posicaoLegenda !== 'oculta';
     const cx = hasLegend ? (posicaoLegenda === 'bottom' ? width * 0.5 : width * 0.40) : width * 0.5;
     const cy = semi ? height * 0.70 : (posicaoLegenda === 'bottom' ? height * 0.44 : height * 0.54);
-    const r = Math.min(cx, cy) - (semi ? 15 : (posicaoLegenda === 'bottom' ? 25 : 35));
+    const r = Math.max(10, Math.min(cx - 12, cy - 12, height - cy - 12,
+      (hasLegend && posicaoLegenda !== 'bottom' ? width * 0.64 - cx : width - cx - 12)) - (semi ? 8 : 18));
+    // legenda lateral cabe inteira: passo encolhe com muitos itens, nome trunca
+    const legN = Math.max(1, valores.length);
+    const legStep = Math.min(30, Math.max(15, (height - 70) / legN));
+    const legStartY = Math.max(46, (height - legStep * (legN - 1)) / 2);
+    const legFont = legStep >= 26 ? 11.5 : legStep >= 20 ? 10.5 : 9.5;
+    const legMaxChars = Math.max(8, Math.floor((width * 0.30) / (legFont * 0.62)));
+    const legNome = (txt) => { const t = String(txt); return t.length > legMaxChars ? t.slice(0, legMaxChars - 1) + '…' : t; };
 
     const defaultHole = isDonut ? (semi ? 0.65 : 0.6) : 0;
     const holeRatio = furo !== null ? Number(furo) : defaultHole;
@@ -1122,7 +1134,8 @@ export class GraficosProEngine {
       const sliceAngle = ratio * angleSpan;
       const color = colors[idx % colors.length];
       const lbl = labels[idx] || `Item ${idx + 1}`;
-      const pct = (ratio * 100).toFixed(1) + '%';
+      const pct = (ratio * 100).toFixed(1).replace('.', ',') + '%';
+      const valorFmt = formatarNumero(v, { moeda });
       const isExploded = (destaqueFatia !== null && Number(destaqueFatia) === idx);
 
       if (v > 0) {
@@ -1164,6 +1177,11 @@ export class GraficosProEngine {
             </g>
           `;
           currentAngle = endAngle;
+          if (ratio >= 0.08 && r >= 55) {
+            const rotR = innerR > 0 ? (r + innerR) / 2 : r * 0.62;
+            const rotX = cx + rotR * Math.cos(midAngle), rotY = cy + rotR * Math.sin(midAngle);
+            svgSlices += `<text x="${rotX}" y="${rotY + 4}" fill="#ffffff" font-size="12" font-weight="800" text-anchor="middle" data-contrast="fixed" style="paint-order:stroke;stroke:rgba(0,0,0,.45);stroke-width:3px">${pct}</text>`;
+          }
         }
       }
 
@@ -1174,24 +1192,22 @@ export class GraficosProEngine {
           const col = idx % 4;
           const row = Math.floor(idx / 4);
           const legX = padding.left + col * itemW;
-          const legY = height - 35 + row * 16;
+          const legY = Math.min(height - 12, height - 35 + row * 16);
           svgLegend += `
             <g transform="translate(${legX}, ${legY})">
               <circle cx="5" cy="-3" r="4" fill="${color}" />
-              <text x="14" y="0" fill="${t.textPrimary}" font-size="10.5" font-weight="600">${escapeXml(lbl)}: ${pct}</text>
+              <text x="14" y="0" fill="${t.textPrimary}" font-size="10.5" font-weight="600">${escapeXml(legNome(lbl))}: ${escapeXml(valorFmt)} (${pct})</text>
             </g>
           `;
         } else {
-          const legY = height * 0.24 + idx * 26;
-          if (legY < height - 20) {
-            svgLegend += `
+          const legY = legStartY + idx * legStep;
+          svgLegend += `
               <g class="legend-item" transform="translate(${width * 0.68}, ${legY})">
                 <rect x="0" y="-8" width="12" height="12" rx="3" fill="${color}" />
-                <text x="18" y="2" fill="${t.textPrimary}" font-size="11.5" font-weight="600">${escapeXml(lbl)}</text>
-                <text x="18" y="16" fill="${t.textMuted}" font-size="10">${pct} • ${formatarNumero(v, { compacto: true, moeda })}</text>
+                <text x="18" y="0" fill="${t.textPrimary}" font-size="${legFont}" font-weight="600">${escapeXml(legNome(lbl))}</text>
+                <text x="18" y="${Math.min(15, legStep - 3)}" fill="${t.textMuted}" font-size="${legFont - 1.5}">${escapeXml(valorFmt)} • ${pct}</text>
               </g>
             `;
-          }
         }
       }
     });
@@ -4006,7 +4022,7 @@ export class GraficosProEngine {
     const t = TEMAS[tema] || TEMAS.dark;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Erro no Gráfico" style="width:100%;height:auto;max-width:100%;display:block;aspect-ratio:${width}/${height};background:${t.bg};border-radius:14px;border:1px solid rgba(239, 68, 68, 0.3)">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Erro no Gráfico" style="width:100%;height:100%;max-width:100%;max-height:100%;display:block;overflow:hidden;background:${t.bg};border-radius:14px;border:1px solid rgba(239, 68, 68, 0.3)">
         <rect width="${width}" height="${height}" rx="14" fill="${t.bg}" />
         <g transform="translate(24, 28)">
           <circle cx="20" cy="20" r="18" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2" />
