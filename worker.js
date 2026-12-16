@@ -176,19 +176,21 @@ export function formatarNumero(val, { moeda = null, compacto = false, sufixo = '
     let comp = '';
     const abs = Math.abs(num);
     const sign = num < 0 ? '-' : '';
-    if (abs >= 1e9) comp = sign + (abs / 1e9).toFixed(1).replace('.0', '') + 'B';
-    else if (abs >= 1e6) comp = sign + (abs / 1e6).toFixed(1).replace('.0', '') + 'M';
-    else if (abs >= 1e3) comp = sign + (abs / 1e3).toFixed(1).replace('.0', '') + 'K';
-    else comp = sign + abs.toLocaleString('pt-BR');
+    const fmtComp = (n, suf) => (n).toFixed(1).replace(/\.0$/, '').replace('.', ',') + suf;
+    if (abs >= 1e9) comp = fmtComp(abs / 1e9, ' bi');
+    else if (abs >= 1e6) comp = fmtComp(abs / 1e6, ' mi');
+    else if (abs >= 1e3) comp = fmtComp(abs / 1e3, ' mil');
+    else comp = abs.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
 
-    if (isBRL) return 'R$ ' + comp;
-    if (isUSD) return '$' + comp;
+    if (isBRL) return sign + 'R$ ' + comp;
+    if (isUSD) return sign + '$' + comp;
+    comp = sign + comp;
     return prefixo + comp + sufixo;
   }
 
   const decOpt = casasDecimais !== null ? { minimumFractionDigits: casasDecimais, maximumFractionDigits: casasDecimais } : {};
   if (isBRL) {
-    return 'R$ ' + num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2, ...decOpt });
+    return (num < 0 ? '-' : '') + 'R$ ' + Math.abs(num).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2, ...decOpt });
   }
   if (isUSD) {
     return '$ ' + num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2, ...decOpt });
@@ -295,8 +297,8 @@ export function buildCardContainer({ width, height, t, bg, borda, raioBorda, vid
   ` : '';
 
   return {
-    svgStyle: `width:100%;height:auto;max-width:100%;display:block;aspect-ratio:${width}/${height};background:${finalBg};border-radius:${finalRadius}px;border:${finalBorder};${vidroStyle}${fontStyle}`,
-    rectBg: `${autoCss}<rect class="auto-card-bg" width="${width}" height="${height}" rx="${finalRadius}" fill="${finalBg}" />`,
+    svgStyle: `width:100%;height:100%;max-width:100%;max-height:100%;display:block;overflow:hidden;background:${finalBg};border-radius:${finalRadius}px;border:${finalBorder};${vidroStyle}${fontStyle}`,
+    rectBg: `${autoCss}<rect class="auto-card-bg" width="100%" height="100%" rx="${finalRadius}" fill="${finalBg}" />`,
     finalBg,
     finalBorder,
     finalRadius
@@ -796,17 +798,30 @@ export class GraficosProEngine {
     // Legenda multi-séries
     let svgLegend = '';
     if (isMulti) {
-      svgLegend = '<g class="chart-legend" transform="translate(' + (width - padding.right) + ', 30)">';
-      let offset = 0;
-      seriesList.slice().reverse().forEach((s) => {
-        const textLen = (s.nome || '').length * 7 + 24;
-        offset += textLen;
-        svgLegend += `
-          <g transform="translate(${-offset}, 0)">
-            <circle cx="5" cy="-4" r="4.5" fill="${s.cor}" />
-            <text x="14" y="0" fill="${t.textPrimary}" font-size="11" font-weight="600">${escapeXml(s.nome)}</text>
-          </g>
-        `;
+      /* legenda responsiva: quebra em linhas, nenhuma serie some */
+      const legMaxW = Math.max(120, width - padding.left - padding.right);
+      const legItens = seriesList.map((s) => {
+        let nomeLeg = String(s.nome || 'Série');
+        const maxC = Math.max(6, Math.floor((legMaxW - 24) / 6.6));
+        if (nomeLeg.length > maxC) nomeLeg = nomeLeg.slice(0, maxC - 1) + '…';
+        return { s, nomeLeg, w: nomeLeg.length * 6.6 + 26 };
+      });
+      const legLinhas = [[]]; let legUsado = 0;
+      legItens.forEach((it) => {
+        if (legUsado + it.w > legMaxW && legLinhas[legLinhas.length - 1].length) {
+          legLinhas.push([]); legUsado = 0;
+        }
+        legLinhas[legLinhas.length - 1].push(it); legUsado += it.w;
+      });
+      svgLegend = '<g class="chart-legend">';
+      legLinhas.forEach((linha, li) => {
+        const linhaW = linha.reduce((a, it) => a + it.w, 0);
+        let lx = width - padding.right - linhaW;
+        const ly = 30 + li * 16;
+        linha.forEach((it) => {
+          svgLegend += `<g transform="translate(${lx}, ${ly})"><circle cx="5" cy="-4" r="4.5" fill="${it.s.cor}" /><text x="14" y="0" fill="${t.textPrimary}" font-size="11" font-weight="600">${escapeXml(it.nomeLeg)}</text></g>`;
+          lx += it.w;
+        });
       });
       svgLegend += '</g>';
     }
@@ -820,7 +835,7 @@ export class GraficosProEngine {
     const svgPins = buildAnnotationPins({ points: barCenterPoints, anotacoes, chartH, padding, t });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <style>
           .bar-rect { transition: transform 0.2s ease, opacity 0.2s ease; transform-origin: bottom; }
           .bar-item:hover .bar-rect { opacity: 0.85; filter: drop-shadow(0 0 8px ${mainColor}); }
@@ -1023,23 +1038,36 @@ export class GraficosProEngine {
 
     let svgLegend = '';
     if (isMulti) {
-      svgLegend = '<g class="chart-legend" transform="translate(' + (width - padding.right) + ', 30)">';
-      let offset = 0;
-      seriesList.slice().reverse().forEach((s) => {
-        const textLen = (s.nome || '').length * 7 + 24;
-        offset += textLen;
-        svgLegend += `
-          <g transform="translate(${-offset}, 0)">
-            <circle cx="5" cy="-4" r="4.5" fill="${s.cor}" />
-            <text x="14" y="0" fill="${t.textPrimary}" font-size="11" font-weight="600">${escapeXml(s.nome)}</text>
-          </g>
-        `;
+      /* legenda responsiva: quebra em linhas, nenhuma serie some */
+      const legMaxW = Math.max(120, width - padding.left - padding.right);
+      const legItens = seriesList.map((s) => {
+        let nomeLeg = String(s.nome || 'Série');
+        const maxC = Math.max(6, Math.floor((legMaxW - 24) / 6.6));
+        if (nomeLeg.length > maxC) nomeLeg = nomeLeg.slice(0, maxC - 1) + '…';
+        return { s, nomeLeg, w: nomeLeg.length * 6.6 + 26 };
+      });
+      const legLinhas = [[]]; let legUsado = 0;
+      legItens.forEach((it) => {
+        if (legUsado + it.w > legMaxW && legLinhas[legLinhas.length - 1].length) {
+          legLinhas.push([]); legUsado = 0;
+        }
+        legLinhas[legLinhas.length - 1].push(it); legUsado += it.w;
+      });
+      svgLegend = '<g class="chart-legend">';
+      legLinhas.forEach((linha, li) => {
+        const linhaW = linha.reduce((a, it) => a + it.w, 0);
+        let lx = width - padding.right - linhaW;
+        const ly = 30 + li * 16;
+        linha.forEach((it) => {
+          svgLegend += `<g transform="translate(${lx}, ${ly})"><circle cx="5" cy="-4" r="4.5" fill="${it.s.cor}" /><text x="14" y="0" fill="${t.textPrimary}" font-size="11" font-weight="600">${escapeXml(it.nomeLeg)}</text></g>`;
+          lx += it.w;
+        });
       });
       svgLegend += '</g>';
     }
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <style>
           .chart-dot { transition: transform 0.2s ease, r 0.2s ease; }
           .dot-item:hover .chart-dot { r: 7.5; fill: #ffffff; filter: drop-shadow(0 0 8px ${mainColor}); cursor: pointer; }
@@ -1101,11 +1129,34 @@ export class GraficosProEngine {
     const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
     const { svgHeader, svgFooter } = buildHeaderFooter({ width, height, padding, t, titulo, subtitulo, rodape, corTitulo, tamanhoTitulo, alinhamentoTitulo, corSubtitulo });
 
-    const total = valores.reduce((a, b) => a + Math.max(0, Number(b) || 0), 0) || 1;
+    // Legenda responsiva: muitos itens em tela pequena agrupam a cauda em
+    // "Outros (n itens)" (maiores primeiro) em vez de estourar/cortar.
+    let labelsUso = labels, valoresUso = valores;
+    {
+      const maxItens = Math.max(3, Math.min(12, Math.floor((height - 56) / 26), width < 420 ? 6 : 12));
+      if (Array.isArray(valores) && valores.length > maxItens) {
+        const pares = valores.map((v, i) => ({ v: Math.max(0, Number(v) || 0), l: labels[i] || `Item ${i + 1}` }))
+          .sort((a, b) => b.v - a.v);
+        const cabeca = pares.slice(0, maxItens - 1), cauda = pares.slice(maxItens - 1);
+        labelsUso = [...cabeca.map(p => p.l), `Outros (${cauda.length} itens)`];
+        valoresUso = [...cabeca.map(p => p.v), cauda.reduce((a, p) => a + p.v, 0)];
+      }
+    }
+    const total = valoresUso.reduce((a, b) => a + Math.max(0, Number(b) || 0), 0) || 1;
     const hasLegend = posicaoLegenda !== 'none' && posicaoLegenda !== 'oculta';
     const cx = hasLegend ? (posicaoLegenda === 'bottom' ? width * 0.5 : width * 0.40) : width * 0.5;
     const cy = semi ? height * 0.70 : (posicaoLegenda === 'bottom' ? height * 0.44 : height * 0.54);
-    const r = Math.min(cx, cy) - (semi ? 15 : (posicaoLegenda === 'bottom' ? 25 : 35));
+    const r = Math.max(10, Math.min(cx - 12, cy - 12, height - cy - 12,
+      (hasLegend && posicaoLegenda !== 'bottom' ? width * 0.64 - cx : width - cx - 12)) - (semi ? 8 : 18));
+    // legenda lateral cabe inteira: passo encolhe com muitos itens, nome trunca
+    const legN = Math.max(1, valoresUso.length);
+    const legStep = Math.min(30, Math.max(15, (height - 70) / legN));
+    const legStartY = Math.max(46, (height - legStep * (legN - 1)) / 2);
+    const legFont = legStep >= 26 ? 11.5 : legStep >= 20 ? 10.5 : 9.5;
+    const legMaxChars = Math.max(8, Math.floor((width * (width < 520 ? 0.36 : 0.30)) / (legFont * 0.62)));
+    const legNome = (txt) => { const t = String(txt); if (t.length <= legMaxChars) return t;
+      const suf = (t.match(/(\d+)$/) || [])[1];
+      return suf ? t.slice(0, Math.max(4, legMaxChars - suf.length - 2)) + '…' + suf : t.slice(0, legMaxChars - 1) + '…'; };
 
     const defaultHole = isDonut ? (semi ? 0.65 : 0.6) : 0;
     const holeRatio = furo !== null ? Number(furo) : defaultHole;
@@ -1116,13 +1167,14 @@ export class GraficosProEngine {
     let svgSlices = '';
     let svgLegend = '';
 
-    valores.forEach((rawV, idx) => {
+    valoresUso.forEach((rawV, idx) => {
       const v = Math.max(0, Number(rawV) || 0);
       const ratio = v / total;
       const sliceAngle = ratio * angleSpan;
       const color = colors[idx % colors.length];
-      const lbl = labels[idx] || `Item ${idx + 1}`;
-      const pct = (ratio * 100).toFixed(1) + '%';
+      const lbl = labelsUso[idx] || `Item ${idx + 1}`;
+      const pct = (ratio * 100).toFixed(1).replace('.', ',') + '%';
+      const valorFmt = formatarNumero(Number(rawV) || 0, { moeda });
       const isExploded = (destaqueFatia !== null && Number(destaqueFatia) === idx);
 
       if (v > 0) {
@@ -1164,34 +1216,37 @@ export class GraficosProEngine {
             </g>
           `;
           currentAngle = endAngle;
+          if (ratio >= 0.08 && r >= 55) {
+            const rotR = innerR > 0 ? (r + innerR) / 2 : r * 0.62;
+            const rotX = cx + rotR * Math.cos(midAngle), rotY = cy + rotR * Math.sin(midAngle);
+            svgSlices += `<text x="${rotX}" y="${rotY + 4}" fill="#ffffff" font-size="12" font-weight="800" text-anchor="middle" data-contrast="fixed" style="paint-order:stroke;stroke:rgba(0,0,0,.45);stroke-width:3px">${pct}</text>`;
+          }
         }
       }
 
       // Legenda
       if (hasLegend) {
         if (posicaoLegenda === 'bottom') {
-          const itemW = width / Math.min(valores.length, 4);
+          const itemW = width / Math.min(valoresUso.length, 4);
           const col = idx % 4;
           const row = Math.floor(idx / 4);
           const legX = padding.left + col * itemW;
-          const legY = height - 35 + row * 16;
+          const legY = Math.min(height - 12, height - 35 + row * 16);
           svgLegend += `
             <g transform="translate(${legX}, ${legY})">
               <circle cx="5" cy="-3" r="4" fill="${color}" />
-              <text x="14" y="0" fill="${t.textPrimary}" font-size="10.5" font-weight="600">${escapeXml(lbl)}: ${pct}</text>
+              <text x="14" y="0" fill="${t.textPrimary}" font-size="10.5" font-weight="600">${escapeXml(legNome(lbl))}: ${escapeXml(valorFmt)} (${pct})</text>
             </g>
           `;
         } else {
-          const legY = height * 0.24 + idx * 26;
-          if (legY < height - 20) {
-            svgLegend += `
-              <g class="legend-item" transform="translate(${width * 0.68}, ${legY})">
+          const legY = legStartY + idx * legStep;
+          svgLegend += `
+              <g class="legend-item" transform="translate(${width * (width < 520 ? 0.60 : 0.68)}, ${legY})">
                 <rect x="0" y="-8" width="12" height="12" rx="3" fill="${color}" />
-                <text x="18" y="2" fill="${t.textPrimary}" font-size="11.5" font-weight="600">${escapeXml(lbl)}</text>
-                <text x="18" y="16" fill="${t.textMuted}" font-size="10">${pct} • ${formatarNumero(v, { compacto: true, moeda })}</text>
+                <text x="18" y="0" fill="${t.textPrimary}" font-size="${legFont}" font-weight="600">${escapeXml(legNome(lbl))}</text>
+                <text x="18" y="${Math.min(15, legStep - 3)}" fill="${t.textMuted}" font-size="${legFont - 1.5}">${escapeXml(valorFmt)} • ${pct}</text>
               </g>
             `;
-          }
         }
       }
     });
@@ -1199,7 +1254,7 @@ export class GraficosProEngine {
     const displayCenterVal = centroValor !== null ? centroValor : formatarNumero(total, { compacto: true, moeda });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <style>
           .slice-path { transition: transform 0.2s ease, opacity 0.2s ease; transform-origin: ${cx}px ${cy}px; }
           .donut-slice:hover .slice-path { transform: scale(1.04); opacity: 0.9; filter: drop-shadow(0 0 10px rgba(0,0,0,0.5)); cursor: pointer; }
@@ -1297,7 +1352,7 @@ export class GraficosProEngine {
     }
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1372,7 +1427,7 @@ export class GraficosProEngine {
     const badgeW = Math.max(70, badgeStr.length * 8 + 24);
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <defs>
           <linearGradient id="kpiGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="${mainColor}" stop-opacity="0.35" />
@@ -1465,7 +1520,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${calcH}" width="${width}" height="${calcH}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${calcH}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <style>
           ${animado ? `
             @keyframes progExpand { from { width: 0; } }
@@ -1509,7 +1564,8 @@ export class GraficosProEngine {
 
     let runningTotal = 0;
     const barsData = valores.map((val, idx) => {
-      const isTotal = idx === valores.length - 1;
+      const isTotal = idx === valores.length - 1 && (params.total_final === true || params.totalFinal === true ||
+        /total|resultado|lucro\s*l[ií]quido|saldo\s*final/i.test(String(labels[idx] || '')));
       let start = runningTotal;
       let end = isTotal ? val : runningTotal + val;
       if (!isTotal) runningTotal = end;
@@ -1580,7 +1636,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1647,7 +1703,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1713,7 +1769,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1802,7 +1858,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1888,7 +1944,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1910,58 +1966,64 @@ export class GraficosProEngine {
       tema = 'dark',
       paleta = 'emerald',
       cores = null,
-      moeda = 'BRL',
+      moeda = null,
       bg = undefined,
       borda = undefined,
       raioBorda = null,
       vidro = false,
       fonte = null
     } = params;
-
+    /* __ozGraficosTextoLegenda20261216 area proporcional ao valor */
     const t = TEMAS[tema] || TEMAS.dark;
     const colors = (Array.isArray(cores) && cores.length) ? cores : resolvePaleta(paleta);
     const padding = { top: 65, right: 24, bottom: 20, left: 24 };
     const mapW = width - padding.left - padding.right;
     const mapH = height - padding.top - padding.bottom;
-
     const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
     const { svgHeader, svgFooter } = buildHeaderFooter({ width, height, padding, t, titulo, subtitulo, rodape });
-
-    const total = valores.reduce((a, b) => a + Number(b), 0) || 1;
-
-    const col1W = mapW * 0.58;
-    const col2W = mapW * 0.42;
-
-    const b1H = mapH * 0.65;
-    const b2H = mapH * 0.35;
-    const b3H = mapH * 0.45;
-    const b4H = mapH * 0.30;
-    const b5H = mapH * 0.25;
-
-    const boxes = [
-      { x: padding.left, y: padding.top, w: col1W - 4, h: b1H - 4, label: labels[0] || 'Cat 1', val: valores[0] || 0, cor: colors[0] },
-      { x: padding.left, y: padding.top + b1H, w: col1W - 4, h: b2H, label: labels[1] || 'Cat 2', val: valores[1] || 0, cor: colors[1] },
-      { x: padding.left + col1W, y: padding.top, w: col2W, h: b3H - 4, label: labels[2] || 'Cat 3', val: valores[2] || 0, cor: colors[2] },
-      { x: padding.left + col1W, y: padding.top + b3H, w: col2W, h: b4H - 4, label: labels[3] || 'Cat 4', val: valores[3] || 0, cor: colors[3] },
-      { x: padding.left + col1W, y: padding.top + b3H + b4H, w: col2W, h: b5H, label: labels[4] || 'Cat 5', val: valores[4] || 0, cor: colors[4 % colors.length] }
-    ];
-
+    let pares = (valores || []).map((v, i) => ({ l: labels[i] || `Item ${i + 1}`, v: Math.max(0, Number(v) || 0), cor: colors[i % colors.length] }))
+      .filter(p => p.v > 0).sort((a, b) => b.v - a.v);
+    const total = pares.reduce((a, p) => a + p.v, 0) || 1;
+    if (pares.length > 14) {
+      const cabeca = pares.slice(0, 13), cauda = pares.slice(13);
+      pares = [...cabeca, { l: `Outros (${cauda.length} itens)`, v: cauda.reduce((a, p) => a + p.v, 0), cor: '#64748b' }];
+    }
+    const boxes = [];
+    (function layout(items, x, y, w, h) {
+      if (!items.length || w <= 0 || h <= 0) return;
+      if (items.length === 1) { boxes.push({ ...items[0], x, y, w, h }); return; }
+      const soma = items.reduce((a, p) => a + p.v, 0) || 1;
+      let acc = 0, corte = 1;
+      for (let i = 0; i < items.length - 1; i++) {
+        acc += items[i].v; corte = i + 1;
+        if (acc >= soma / 2) break;
+      }
+      const frac = items.slice(0, corte).reduce((a, p) => a + p.v, 0) / soma;
+      if (w >= h) {
+        layout(items.slice(0, corte), x, y, w * frac, h);
+        layout(items.slice(corte), x + w * frac, y, w * (1 - frac), h);
+      } else {
+        layout(items.slice(0, corte), x, y, w, h * frac);
+        layout(items.slice(corte), x, y + h * frac, w, h * (1 - frac));
+      }
+    })(pares, padding.left, padding.top, mapW, mapH);
     let svgBoxes = '';
     boxes.forEach(b => {
-      const pct = ((b.val / total) * 100).toFixed(1);
+      const pct = ((b.v / total) * 100).toFixed(1).replace('.', ',');
       const textFill = getContrastTextColor(b.cor);
       const textHalo = getTextHaloStyle(textFill, '2.5px');
+      const maxChars = Math.max(3, Math.floor((b.w - 16) / 7.2));
+      const nome = b.l.length > maxChars ? b.l.slice(0, maxChars - 1) + '…' : b.l;
       svgBoxes += `
-        <g class="treemap-box">
-          <rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="8" fill="${b.cor}" opacity="0.92" stroke="${t.bg}" stroke-width="2" />
-          <text x="${b.x + 12}" y="${b.y + 24}" fill="${textFill}" font-size="13" font-weight="900" data-contrast="fixed" style="${textHalo}">${escapeXml(b.label)}</text>
-          <text x="${b.x + 12}" y="${b.y + 42}" fill="${textFill}" font-size="11.5" font-weight="800" data-contrast="fixed" style="${textHalo}">${formatarNumero(b.val, { moeda, compacto: true })} (${pct}%)</text>
-        </g>
-      `;
+        <g class="treemap-box" data-valor="${b.v}">
+          <rect x="${b.x + 2}" y="${b.y + 2}" width="${Math.max(0, b.w - 4)}" height="${Math.max(0, b.h - 4)}" rx="8" fill="${b.cor}" opacity="0.92" stroke="${t.bg}" stroke-width="2" />
+          <title>${escapeXml(b.l)}: ${formatarNumero(b.v, { moeda })} (${pct}%)</title>
+          ${b.w > 64 && b.h > 30 ? `<text x="${b.x + 12}" y="${b.y + 24}" fill="${textFill}" font-size="13" font-weight="900" data-contrast="fixed" style="${textHalo}">${escapeXml(nome)}</text>` : ''}
+          ${b.w > 64 && b.h > 50 ? `<text x="${b.x + 12}" y="${b.y + 42}" fill="${textFill}" font-size="11.5" font-weight="800" data-contrast="fixed" style="${textHalo}">${formatarNumero(b.v, { moeda, compacto: true })} (${pct}%)</text>` : ''}
+        </g>`;
     });
-
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2027,7 +2089,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2087,7 +2149,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2108,6 +2170,7 @@ export class GraficosProEngine {
       tema = 'dark',
       paleta = 'neon',
       cores = null,
+      moeda = null,
       bg = undefined,
       borda = undefined,
       raioBorda = null,
@@ -2117,9 +2180,13 @@ export class GraficosProEngine {
 
     const t = TEMAS[tema] || TEMAS.dark;
     const colors = (Array.isArray(cores) && cores.length) ? cores : resolvePaleta(paleta);
-    const padding = { top: 65, right: 50, bottom: 25, left: 130 };
-    const chartW = width - padding.left - padding.right;
-    const maxVal = Math.max(...valores, 10);
+    const maxLbl = Math.max(0, ...(labels || []).map(l => String(l).length));
+    const padding = { top: 65, right: 86, bottom: 25, left: Math.min(Math.max(70, maxLbl * 7 + 16), Math.max(70, width * 0.38)) };
+    const chartW = Math.max(40, width - padding.left - padding.right);
+    const maxVal = Math.max(...valores.map(v => Number(v) || 0), 0);
+    const minVal = Math.min(...valores.map(v => Number(v) || 0), 0);
+    const rangeVal = (maxVal - minVal) || 1;
+    const xDe = (v) => padding.left + ((Number(v) - minVal) / rangeVal) * chartW;
     const rowH = (height - padding.top - padding.bottom) / (valores.length || 1);
 
     const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
@@ -2128,22 +2195,23 @@ export class GraficosProEngine {
     let svgRows = '';
     valores.forEach((v, idx) => {
       const y = padding.top + idx * rowH + rowH / 2;
-      const xEnd = padding.left + (v / maxVal) * chartW;
+      const xEnd = xDe(v); const xZero = xDe(0);
       const cor = colors[idx % colors.length];
       const lbl = labels[idx] || `Item ${idx + 1}`;
 
       svgRows += `
         <g>
           <text x="${padding.left - 12}" y="${y + 4}" fill="${t.textPrimary}" font-size="12" font-weight="600" text-anchor="end">${escapeXml(lbl)}</text>
-          <line x1="${padding.left}" y1="${y}" x2="${xEnd}" y2="${y}" stroke="${cor}" stroke-width="2.5" opacity="0.8" />
+          <line x1="${xZero}" y1="${y}" x2="${xEnd}" y2="${y}" stroke="${cor}" stroke-width="2.5" opacity="0.8" />
           <circle cx="${xEnd}" cy="${y}" r="7" fill="${cor}" stroke="#fff" stroke-width="2" />
-          <text x="${xEnd + 14}" y="${y + 4}" fill="${cor}" font-size="11.5" font-weight="800">${v}</text>
+          <text x="${Math.min(xEnd + 14, width - 6)}" y="${y + 4}" fill="${cor}" font-size="11.5" font-weight="800" text-anchor="${xEnd + 80 > width ? 'end' : 'start'}">${formatarNumero(v, { moeda, compacto: true })}</text>
+          <title>${escapeXml(lbl)}: ${formatarNumero(v, { moeda })}</title>
         </g>
       `;
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2209,7 +2277,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2276,7 +2344,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2343,14 +2411,17 @@ export class GraficosProEngine {
     const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
     const { svgHeader, svgFooter } = buildHeaderFooter({ width, height, padding, t, titulo, subtitulo, rodape });
 
-    const maxVal = valores[0] || 1;
-    const rowH = (height - padding.top - padding.bottom) / valores.length;
+    const paresFunil = (valores || []).map((v, i) => ({ v: Math.max(0, Number(v) || 0), l: labels[i] || `Etapa ${i + 1}` }))
+      .sort((a, b) => b.v - a.v);
+    const maxVal = Math.max(...paresFunil.map(p => p.v), 1);
+    const rowH = (height - padding.top - padding.bottom) / (paresFunil.length || 1);
     const funnelMaxW = (width - padding.left - padding.right) * 0.52;
 
     let svgRows = '';
-    valores.forEach((v, idx) => {
+    paresFunil.forEach((pFunil, idx) => {
+      const v = pFunil.v;
       const y = padding.top + idx * rowH;
-      const nextV = idx < valores.length - 1 ? valores[idx + 1] : v * 0.65;
+      const nextV = idx < paresFunil.length - 1 ? paresFunil[idx + 1].v : v * 0.65;
 
       const topW = Math.max(12, (v / maxVal) * funnelMaxW);
       const botW = Math.max(8, (nextV / maxVal) * funnelMaxW);
@@ -2361,21 +2432,21 @@ export class GraficosProEngine {
       const botX2 = botX1 + botW;
 
       const color = colors[idx % colors.length];
-      const lbl = labels[idx] || `Etapa ${idx + 1}`;
+      const lbl = pFunil.l;
       const convTopPct = ((v / maxVal) * 100).toFixed(1) + '%';
-      const stepDropPct = idx > 0 ? (((valores[idx - 1] - v) / valores[idx - 1]) * 100).toFixed(0) : null;
+      const stepDropPct = (idx > 0 && paresFunil[idx - 1].v > v && paresFunil[idx - 1].v > 0) ? (((paresFunil[idx - 1].v - v) / paresFunil[idx - 1].v) * 100).toFixed(0) : null;
 
       svgRows += `
         <g class="funnel-row">
           <polygon points="${topX1},${y + 2} ${topX2},${y + 2} ${botX2},${y + rowH - 4} ${botX1},${y + rowH - 4}" fill="${color}" opacity="0.9" />
           <text x="${width * 0.58}" y="${y + rowH / 2 - 2}" fill="${t.textPrimary}" font-size="12.5" font-weight="700">${escapeXml(lbl)}</text>
-          <text x="${width * 0.58}" y="${y + rowH / 2 + 14}" fill="${t.textMuted}" font-size="11">${v.toLocaleString('pt-BR')} (${convTopPct})${stepDropPct ? ` • -${stepDropPct}% drop` : ''}</text>
+          <text x="${width * 0.58}" y="${y + rowH / 2 + 14}" fill="${t.textMuted}" font-size="11">${formatarNumero(v, { moeda: params.moeda || null })} (${convTopPct.replace('.', ',')})${stepDropPct ? ` • -${stepDropPct}% queda` : ''}</text>
         </g>
       `;
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2480,7 +2551,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2561,7 +2632,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2669,7 +2740,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2772,7 +2843,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2878,7 +2949,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2922,7 +2993,7 @@ export class GraficosProEngine {
     }
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Sparkline" style="display:inline-block;overflow:visible">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" role="img" aria-label="Sparkline" style="display:inline-block;overflow:visible">
         <path d="${pathD}" fill="none" stroke="${mainColor}" stroke-width="2.5" stroke-linecap="round" />
         <circle cx="${points[points.length - 1].x}" cy="${points[points.length - 1].y}" r="3.5" fill="${mainColor}" />
       </svg>
@@ -2978,7 +3049,7 @@ export class GraficosProEngine {
     const gradId = `tickerGrad_${String(fnv1a(simbolo) || 'def').replace(/[^a-zA-Z0-9]/g, '')}`;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(simbolo)}: ${escapeXml(preco)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(simbolo)}: ${escapeXml(preco)}" style="${card.svgStyle}">
         <defs>
           <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="${chartColor}" stop-opacity="0.35" />
@@ -3042,6 +3113,7 @@ export class GraficosProEngine {
       tema = 'dark',
       paleta = 'emerald',
       cores = null,
+      moeda = null,
       bg, borda, raioBorda, vidro, fonte,
       corTitulo, tamanhoTitulo, alinhamentoTitulo, corSubtitulo, rodape
     } = params;
@@ -3070,7 +3142,7 @@ export class GraficosProEngine {
     let svgGrids = '';
     for (let i = 0; i <= 4; i++) {
       const yPos = padding.top + (chartH / 4) * i;
-      const vLeft = Math.round(maxVal - (maxVal / 4) * i);
+      const vLeft = formatarNumero(maxVal - (maxVal / 4) * i, { moeda, compacto: true });
       const vRight = Math.round(100 - 25 * i);
       svgGrids += `
         <line x1="${padding.left}" y1="${yPos}" x2="${width - padding.right}" y2="${yPos}" stroke="${t.grid}" stroke-dasharray="3,3" />
@@ -3096,9 +3168,9 @@ export class GraficosProEngine {
 
       svgBars += `
         <rect x="${x}" y="${y}" width="${bW}" height="${bH}" rx="5" fill="${cor}" opacity="0.88">
-          <title>${escapeXml(p.l)}: ${p.v} ocorrências (${((p.v / totalSoma) * 100).toFixed(1)}%)</title>
+          <title>${escapeXml(p.l)}: ${formatarNumero(p.v, { moeda })} (${((p.v / totalSoma) * 100).toFixed(1).replace('.', ',')}%)</title>
         </rect>
-        <text x="${cx}" y="${y - 6}" fill="${t.textPrimary}" font-size="10.5" font-weight="700" text-anchor="middle">${p.v}</text>
+        <text x="${cx}" y="${y - 6}" fill="${t.textPrimary}" font-size="10.5" font-weight="700" text-anchor="middle">${formatarNumero(p.v, { moeda, compacto: true })}</text>
       `;
       svgLabels += `
         <text x="${cx}" y="${height - padding.bottom + 18}" fill="${t.textMuted}" font-size="10.5" font-weight="600" text-anchor="middle">${escapeXml(p.l)}</text>
@@ -3122,12 +3194,12 @@ export class GraficosProEngine {
     linePoints.forEach(p => {
       svgPoints += `
         <circle cx="${p.x}" cy="${p.y}" r="4" fill="#f59e0b" stroke="${t.bg}" stroke-width="2" />
-        <text x="${p.x}" y="${p.y - 8}" fill="#f59e0b" font-size="9.5" font-weight="800" text-anchor="middle">${p.pct.toFixed(0)}%</text>
+        <text x="${p.x}" y="${p.y - 8}" fill="#f59e0b" font-size="9.5" font-weight="800" text-anchor="middle">${p.pct.toFixed(1).replace('.', ',')}%</text>
       `;
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3203,7 +3275,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3297,7 +3369,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3392,7 +3464,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3472,7 +3544,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3536,7 +3608,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3574,7 +3646,7 @@ export class GraficosProEngine {
     const cxB = width / 2 + dist / 2;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3702,7 +3774,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3845,7 +3917,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3982,7 +4054,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -4006,8 +4078,8 @@ export class GraficosProEngine {
     const t = TEMAS[tema] || TEMAS.dark;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Erro no Gráfico" style="width:100%;height:auto;max-width:100%;display:block;aspect-ratio:${width}/${height};background:${t.bg};border-radius:14px;border:1px solid rgba(239, 68, 68, 0.3)">
-        <rect width="${width}" height="${height}" rx="14" fill="${t.bg}" />
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Erro no Gráfico" style="width:100%;height:100%;max-width:100%;max-height:100%;display:block;overflow:hidden;background:${t.bg};border-radius:14px;border:1px solid rgba(239, 68, 68, 0.3)">
+        <rect width="100%" height="100%" rx="14" fill="${t.bg}" />
         <g transform="translate(24, 28)">
           <circle cx="20" cy="20" r="18" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2" />
           <text x="20" y="26" fill="#ef4444" font-size="18" font-weight="900" text-anchor="middle">!</text>
@@ -4614,7 +4686,9 @@ async function handleRequestCore(request, env = {}, ctx = {}) {
   }
   params = { ...inferredParams, ...queryParams, ...params };
 
-  const rawTipo = String(params.tipo || url.searchParams.get('tipo') || 'area').toLowerCase().trim();
+  const ALIASES_TIPO = { horizontal_bar:'bar_horizontal', doughnut:'donut', doughnut_chart:'donut', pie_chart:'pie', bar_chart:'bar', line_chart:'line', area_chart:'area', radar_chart:'radar', stacked:'stacked_bar', barras_horizontais:'bar_horizontal', pizza_rosca:'donut' };
+  const rawTipoBruto = String(params.tipo || url.searchParams.get('tipo') || 'area').toLowerCase().trim();
+  const rawTipo = ALIASES_TIPO[rawTipoBruto] || rawTipoBruto;
   const TIPOS_VALIDOS = new Set(["80_20", "acoes", "aneis", "antes_depois", "area", "arvore", "badge", "bar", "bar_horizontal", "barra", "barra_progresso", "barras", "barras_empilhadas", "blocos", "bolhas", "box_plot", "boxplot", "brasil", "bullet", "caixas", "calendar", "calendar_heatmap", "calendario", "calor", "candles", "candlestick", "card", "cascata", "column", "coluna", "colunas", "colunas_empilhadas", "combo", "compliance", "conjuntos", "cotacao", "cronograma", "crypto", "dashboard", "degrau", "degraus", "demografia", "dispersao", "donut", "dre", "dumbbell", "fluxo", "funil", "funnel", "gantt", "gauge", "grade_waffle", "halteres", "hbar", "heatmap", "hierarquico", "horizontal", "kpi", "kpi_card", "line", "linha", "lollipop", "mapa", "mapa_brasil", "marcador", "matriz", "matriz_risco", "metrica", "misto", "moeda", "ohlc", "okr", "painel", "pareto", "pie", "piramide", "pirulito", "pizza", "polar", "progress", "progress_bar", "progresso", "pyramid", "radar", "radial", "radial_bar", "radial_rings", "ranking", "rings", "risco", "riscos", "risk_matrix", "rosca", "sankey", "scatter", "selo", "sensibilidade", "shields", "solar", "sparkline", "spider", "sprints", "stacked_bar", "step", "step_line", "sunburst", "target", "teia", "ticker", "tornado", "treemap", "ufs", "velocimetro", "venn", "waffle", "waffle_100", "waterfall"]);
   if (!TIPOS_VALIDOS.has(rawTipo)) {
     return new Response(JSON.stringify({ ok: false, erro: 'tipo_invalido', error: `Tipo de gráfico inválido: '${rawTipo}'. Consulte /api/grafico/tipos para os tipos aceitos.`, tipo_invalido: rawTipo, tipos_validos: CATALOGO_GRAFICOS.map(t => t.tipo), catalogo: '/api/grafico/tipos' }), {
@@ -4651,6 +4725,14 @@ async function handleRequestCore(request, env = {}, ctx = {}) {
       nome: `Série ${idx + 1}`,
       valores: parseNumberArray(part.trim())
     }));
+  }
+
+  // Tipo de série única (funil/treemap/deitada...) com payload só de series:
+  // usa a 1ª série como valores, nunca cai no dado de exemplo do render.
+  if ((!valores || !valores.length) && Array.isArray(series) && series.length) {
+    const s0 = series[0] || {};
+    const v0 = s0.valores || s0.data || s0.values;
+    if (Array.isArray(v0) && v0.length) valores = v0.map(v => Number(v) || 0);
   }
 
   // Normalização de TODAS as opções granulares intuitivas
@@ -5159,6 +5241,12 @@ function bxConsume(ip, cost, limit) {
   return { ok: true, remaining: limit - entry.count, retryAfter: 0 };
 }
 
+function bxPeek(ip, limit) {
+  const entry = bxBuckets.get(ip);
+  if (!entry || Date.now() > entry.resetAt) return limit;
+  return Math.max(0, limit - entry.count);
+}
+
 const BX_COLOR_KEYS = /^(bg|fundo|background|cor_fundo|borda|border|border_color|cor_borda|cores|colors|palette_colors|custom_colors|cor|cor_primaria|cor_hex|cor_titulo|title_color|cor_subtitulo|subtitle_color|cor_grade|grid_color|cor_valores|value_color|cor_meta|meta_color|cor_media|media_color|bgLabel|corPrimaria)$/i;
 const BX_COLOR_TOKEN = /^(#[0-9a-f]{3,8}|[0-9a-f]{6}|transparent|none|auto|currentColor|[a-z]{3,20}|rgba?\(\s*[\d.,\s%]+\)|hsla?\(\s*[\d.,\s%deg]+\))$/i;
 function bxSanitizeColorValue(value) {
@@ -5236,14 +5324,15 @@ function bxPathAllowed(pathname) {
   if (BX_ALLOWED_PATHS.has(p)) return true;
   return p.endsWith('/tipos') || p.endsWith('/catalogo') || p.endsWith('/ajuda');
 }
-function bxJsonError(status, error, extraHeaders = {}) {
-  return new Response(JSON.stringify({ ok: false, error }), {
+function bxJsonError(status, error, extraHeaders = {}, code) {
+  return new Response(JSON.stringify(code ? { ok: false, code, error } : { ok: false, error }), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       'Access-Control-Allow-Origin': '*',
+      'Access-Control-Expose-Headers': 'X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Scope, Retry-After, X-Edge-Cache, ETag',
       ...extraHeaders
     }
   });
@@ -5255,25 +5344,44 @@ function bxCacheKey(url, request) {
   const variant = (request.headers.get('Accept') || '').includes('text/html') ? 'html' : 'api';
   const keyUrl = new URL(url.origin + url.pathname.toLowerCase());
   for (const [k, v] of params) keyUrl.searchParams.append(k, v);
-  keyUrl.searchParams.append('__bxv', variant + '-v2-tipo');
+  keyUrl.searchParams.append('__bxv', variant + '-v3-responsivo');
   return new Request(keyUrl.toString(), { method: 'GET' });
 }
-function bxDecorate(response, { cacheState, limit, remaining } = {}) {
+function bxDecorate(response, { cacheState, limit, remaining, scope } = {}) {
   const headers = new Headers(response.headers);
   headers.set('X-Content-Type-Options', 'nosniff');
+  headers.set('Access-Control-Expose-Headers', 'X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Scope, Retry-After, X-Edge-Cache, ETag');
   const ct = headers.get('Content-Type') || '';
   if (ct.includes('image/svg+xml') || ct.includes('text/html')) {
     headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
   }
   if (cacheState) headers.set('X-Edge-Cache', cacheState);
-  if (limit !== undefined) headers.set('X-RateLimit-Limit', String(limit));
-  if (remaining !== undefined) headers.set('X-RateLimit-Remaining', String(remaining));
+  if (limit !== undefined) headers.set('X-RateLimit-Limit', String(limit)); else headers.delete('X-RateLimit-Limit');
+  if (remaining !== undefined) headers.set('X-RateLimit-Remaining', String(remaining)); else headers.delete('X-RateLimit-Remaining');
+  if (scope !== undefined) headers.set('X-RateLimit-Scope', scope); else headers.delete('X-RateLimit-Scope');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 export async function handleRequest(request, env = {}, ctx = {}) {
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
+  // Antiabuso sem chave obrigatoria, sem escrita KV: Rate Limiting binding
+  // 300 tokens/min por IP (aproximado por colo, compartilhado entre isolates)
+  // como bloqueio autoritativo no mesmo ponto da cota atual (apos HIT de
+  // cache interno, que segue sem consumir); bucket local so p/ Remaining e
+  // fallback se binding ausente/falhar (nunca ilimitado). Custo preservado:
+  // limit() chamado 1x por token (GET svg 1, json/html/datauri 2, POST 5).
+  // Pro elevado (secret exato, 1200) nao chama o binding de 300.
+  const bxIp = bxClientIp(request);
+  const bxElevatedReq = bxElevated(request, env);
+  const limit = bxElevatedReq ? BX_ELEVATED_TOKENS : BX_PUBLIC_TOKENS;
+  const hasBinding = !!(env && env.RATE_LIMITER && typeof env.RATE_LIMITER.limit === 'function');
+  let rlScope = (!bxElevatedReq && hasBinding) ? 'colo' : 'isolate-fallback';
+  const scopeHeaders = () => ({
+    'X-RateLimit-Limit': String(limit),
+    'X-RateLimit-Remaining': String(bxPeek(bxIp, limit)),
+    'X-RateLimit-Scope': rlScope
+  });
 
   if (method === 'OPTIONS') {
     return new Response(null, {
@@ -5282,30 +5390,32 @@ export async function handleRequest(request, env = {}, ctx = {}) {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
         'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
-        'Access-Control-Max-Age': '86400'
+        'Access-Control-Expose-Headers': 'X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Scope, Retry-After, X-Edge-Cache, ETag',
+        'Access-Control-Max-Age': '86400',
+        ...scopeHeaders()
       }
     });
   }
   if (!['GET', 'HEAD', 'POST'].includes(method)) {
-    return bxJsonError(405, 'Método não permitido. API pública somente leitura (GET/HEAD) e POST de cálculo.', { Allow: 'GET, HEAD, POST, OPTIONS' });
+    return bxJsonError(405, 'Método não permitido. API pública somente leitura (GET/HEAD) e POST de cálculo.', { Allow: 'GET, HEAD, POST, OPTIONS', ...scopeHeaders() });
   }
-  if (request.url.length > BX_MAX_URL) return bxJsonError(414, 'URL longa demais.');
-  if (!bxPathAllowed(url.pathname)) return bxJsonError(404, 'Rota não encontrada. Use /api/grafico ou /tipos.');
+  if (request.url.length > BX_MAX_URL) return bxJsonError(414, 'URL longa demais.', scopeHeaders());
+  if (!bxPathAllowed(url.pathname)) return bxJsonError(404, 'Rota não encontrada. Use /api/grafico ou /tipos.', scopeHeaders());
 
   const pathClean = url.pathname.toLowerCase().replace(/\/$/, '') || '/';
   if (pathClean === '/health' || pathClean === '/api/health') {
-    if (method === 'POST') return bxJsonError(405, 'Método não permitido.', { Allow: 'GET, HEAD, OPTIONS' });
+    if (method === 'POST') return bxJsonError(405, 'Método não permitido.', { Allow: 'GET, HEAD, OPTIONS', ...scopeHeaders() });
     const body = method === 'HEAD' ? null : JSON.stringify({ ok: true, servico: 'graficos-pro-api', status: 'up' });
-    return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=30, s-maxage=30', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' } });
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=30, s-maxage=30', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*', 'Access-Control-Expose-Headers': 'X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Scope, Retry-After, X-Edge-Cache, ETag', ...scopeHeaders() } });
   }
 
   // Sanitização de query (GET e POST)
   const queryEntries = [...url.searchParams.entries()];
-  if (queryEntries.length > BX_MAX_PARAMS) return bxJsonError(400, `Máximo de ${BX_MAX_PARAMS} parâmetros.`);
+  if (queryEntries.length > BX_MAX_PARAMS) return bxJsonError(400, `Máximo de ${BX_MAX_PARAMS} parâmetros.`, scopeHeaders());
   const queryObj = {};
   for (const [k, v] of queryEntries) queryObj[k] = v;
   const cleanQuery = bxSanitizeParamsObject(queryObj);
-  if (!cleanQuery.ok) return bxJsonError(400, cleanQuery.error);
+  if (!cleanQuery.ok) return bxJsonError(400, cleanQuery.error, scopeHeaders());
 
   const isCatalog = pathClean.endsWith('/tipos') || pathClean.endsWith('/catalogo') || pathClean.endsWith('/ajuda') || url.searchParams.get('catalogo') === 'true';
   const isStudio = ['/', '/demo', '/estudio', '/index.html'].includes(pathClean)
@@ -5322,24 +5432,39 @@ export async function handleRequest(request, env = {}, ctx = {}) {
       if (hit) {
         const etag = hit.headers.get('ETag');
         if (etag && request.headers.get('If-None-Match') === etag) {
-          return bxDecorate(new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': hit.headers.get('Cache-Control') || 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' } }), { cacheState: 'HIT' });
+          return bxDecorate(new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': hit.headers.get('Cache-Control') || 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' } }), { cacheState: 'HIT', limit, remaining: bxPeek(bxIp, limit), scope: rlScope });
         }
-        return bxDecorate(hit, { cacheState: 'HIT' });
+        return bxDecorate(hit, { cacheState: 'HIT', limit, remaining: bxPeek(bxIp, limit), scope: rlScope });
       }
     } catch (_) { /* cache indisponível: segue sem ele */ }
   }
 
   // Cota por IP (chave falsa não eleva; bucket sempre o IP)
-  const limit = bxElevated(request, env) ? BX_ELEVATED_TOKENS : BX_PUBLIC_TOKENS;
   const formato = String(cleanQuery.params.formato || 'svg').toLowerCase();
   const cost = method === 'POST' ? 5 : (formato === 'json' || formato === 'html' || formato === 'datauri' ? 2 : 1);
-  const rl = bxConsume(bxClientIp(request), cost, limit);
+  if (!bxElevatedReq && hasBinding) {
+    try {
+      for (let i = 0; i < cost; i++) {
+        const { success } = await env.RATE_LIMITER.limit({ key: 'graficos:' + bxIp });
+        if (!success) {
+          return bxJsonError(429, `Limite de requisições excedido (${limit} tokens/minuto por IP). Tente novamente em 60s.`, {
+            'Retry-After': '60',
+            'X-RateLimit-Limit': String(limit),
+            'X-RateLimit-Remaining': '0',
+            'X-RateLimit-Scope': rlScope
+          }, 'RATE_LIMITED');
+        }
+      }
+    } catch (_) { rlScope = 'isolate-fallback'; /* binding indisponivel: vale o bucket local, nunca ilimitado */ }
+  }
+  const rl = bxConsume(bxIp, cost, limit);
   if (!rl.ok) {
     return bxJsonError(429, `Limite de requisições excedido (${limit} tokens/minuto por IP). Tente novamente em ${rl.retryAfter}s.`, {
       'Retry-After': String(rl.retryAfter),
       'X-RateLimit-Limit': String(limit),
-      'X-RateLimit-Remaining': String(rl.remaining)
-    });
+      'X-RateLimit-Remaining': String(rl.remaining),
+      'X-RateLimit-Scope': rlScope
+    }, 'RATE_LIMITED');
   }
 
   // Reconstrói a requisição sanitizada p/ o core
@@ -5348,16 +5473,16 @@ export async function handleRequest(request, env = {}, ctx = {}) {
   let coreRequest;
   if (method === 'POST') {
     const declared = Number(request.headers.get('Content-Length') || 0);
-    if (declared > BX_MAX_BODY) return bxJsonError(413, `Corpo excede ${BX_MAX_BODY} bytes.`);
+    if (declared > BX_MAX_BODY) return bxJsonError(413, `Corpo excede ${BX_MAX_BODY} bytes.`, scopeHeaders());
     const text = await request.text();
-    if (text.length > BX_MAX_BODY) return bxJsonError(413, `Corpo excede ${BX_MAX_BODY} bytes.`);
+    if (text.length > BX_MAX_BODY) return bxJsonError(413, `Corpo excede ${BX_MAX_BODY} bytes.`, scopeHeaders());
     let bodyObj = {};
     if (text.trim()) {
-      try { bodyObj = JSON.parse(text); } catch (_) { return bxJsonError(400, 'JSON inválido.'); }
-      if (!bodyObj || typeof bodyObj !== 'object' || Array.isArray(bodyObj)) return bxJsonError(400, 'Corpo deve ser um objeto JSON.');
+      try { bodyObj = JSON.parse(text); } catch (_) { return bxJsonError(400, 'JSON inválido.', scopeHeaders()); }
+      if (!bodyObj || typeof bodyObj !== 'object' || Array.isArray(bodyObj)) return bxJsonError(400, 'Corpo deve ser um objeto JSON.', scopeHeaders());
     }
     const cleanBody = bxSanitizeParamsObject(bodyObj);
-    if (!cleanBody.ok) return bxJsonError(400, cleanBody.error);
+    if (!cleanBody.ok) return bxJsonError(400, cleanBody.error, scopeHeaders());
     coreRequest = new Request(cleanUrl.toString(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: request.headers.get('Accept') || '' },
@@ -5377,7 +5502,7 @@ export async function handleRequest(request, env = {}, ctx = {}) {
   try {
     response = await handleRequestCore(coreRequest, env, ctx);
   } catch (_) {
-    return bxJsonError(400, 'Parâmetros inválidos para gerar o gráfico.');
+    return bxJsonError(400, 'Parâmetros inválidos para gerar o gráfico.', scopeHeaders());
   }
 
   // Cache-Control verdadeiro em tudo que é público e determinístico
@@ -5397,7 +5522,7 @@ export async function handleRequest(request, env = {}, ctx = {}) {
     if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(put); else await put;
   }
 
-  const decorated = bxDecorate(response, { cacheState: method === 'GET' ? 'MISS' : undefined, limit, remaining: rl.remaining });
+  const decorated = bxDecorate(response, { cacheState: method === 'GET' ? 'MISS' : undefined, limit, remaining: rl.remaining, scope: rlScope });
   if (method === 'HEAD') {
     return new Response(null, { status: decorated.status, headers: decorated.headers });
   }

@@ -99,3 +99,6 @@ const resBarra = await worker.fetch(new Request('https://api.test/api/grafico?ti
 assert(resBarra.status === 200, 'Alias barra responde 200');
 
 console.log(`\n🎉 Todos os ${pass} testes do GraficosPro passaram com 100% de sucesso!`);
+
+// Texto, legenda e valores pt-BR (treemap proporcional, funil, cascata, pareto/pirulito, legenda multi)
+await import('./test-texto-legenda.mjs');
