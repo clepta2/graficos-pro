@@ -1,10 +1,29 @@
+# Equivalente declarado do Worker vivo v7 (conferido em 2026-12-15, so leitura).
+# Nao publicar a partir do repo antes do checklist em docs/wrangler-vivo-v7.md:
+# Workers Builds desconhecido e merge somente apos o PR #2.
 name = "graficos-pro-api"
 main = "worker.js"
 compatibility_date = "2026-10-01"
+compatibility_flags = []
 workers_dev = true
+preview_urls = true
+logpush = false
 
 [observability]
 enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = true
+
+[observability.traces]
+enabled = false
+head_sampling_rate = 1
+persist = true
 
 [vars]
 SERVICE_NAME = "Graficos Pro API"
