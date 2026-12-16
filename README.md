@@ -22,7 +22,9 @@ JavaScript (`graficos-pro.js`) no mesmo repositório.
 
 ## Estado publicado × código deste repositório
 
-O `worker.js` deste repositório está sincronizado com o Worker publicado,
+O `worker.js` deste repositório está sincronizado com o Worker publicado e o
+SDK `graficos-pro.js` é o mesmo motor (paridade provada por `test-sdk.mjs`,
+que compara exports, catálogo e SVG de casos incluindo vazio honesto),
 incluindo a camada antiabuso (cota por IP, tetos de tamanho, validação de
 tipo/formato, escape de cores/textos no SVG, cabeçalhos de segurança, cache e
 a rota `/health`), o retorno `400 tipo_invalido` para tipo desconhecido e os
@@ -172,7 +174,8 @@ Estrutura do repositório:
 | `types/index.d.ts` | Tipos do SDK. |
 | `index.html` | Página/estúdio. |
 | `wrangler.toml` | Configuração do Worker `graficos-pro-api`. |
-| `test.js` | Testes (`npm test`, inclui `test-texto-legenda.mjs`). |
+| `test.js` | Testes (`npm test`, inclui `test-texto-legenda.mjs` e `test-sdk.mjs`). |
+| `test-sdk.mjs` | Paridade SDK × Worker (exports, catálogo, SVG, DELETE 405). |
 | `test-responsivo.mjs`, `test-texto-legenda.mjs` | Testes de responsividade, texto/legenda e moeda pt-BR. |
 
 ```bash
