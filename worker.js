@@ -296,7 +296,7 @@ export function buildCardContainer({ width, height, t, bg, borda, raioBorda, vid
 
   return {
     svgStyle: `width:100%;height:100%;max-width:100%;max-height:100%;display:block;overflow:hidden;background:${finalBg};border-radius:${finalRadius}px;border:${finalBorder};${vidroStyle}${fontStyle}`,
-    rectBg: `${autoCss}<rect class="auto-card-bg" width="${width}" height="${height}" rx="${finalRadius}" fill="${finalBg}" />`,
+    rectBg: `${autoCss}<rect class="auto-card-bg" width="100%" height="100%" rx="${finalRadius}" fill="${finalBg}" />`,
     finalBg,
     finalBorder,
     finalRadius
@@ -822,7 +822,7 @@ export class GraficosProEngine {
     const svgPins = buildAnnotationPins({ points: barCenterPoints, anotacoes, chartH, padding, t });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <style>
           .bar-rect { transition: transform 0.2s ease, opacity 0.2s ease; transform-origin: bottom; }
           .bar-item:hover .bar-rect { opacity: 0.85; filter: drop-shadow(0 0 8px ${mainColor}); }
@@ -1043,7 +1043,7 @@ export class GraficosProEngine {
     }
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <style>
           .chart-dot { transition: transform 0.2s ease, r 0.2s ease; }
           .dot-item:hover .chart-dot { r: 7.5; fill: #ffffff; filter: drop-shadow(0 0 8px ${mainColor}); cursor: pointer; }
@@ -1105,19 +1105,34 @@ export class GraficosProEngine {
     const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
     const { svgHeader, svgFooter } = buildHeaderFooter({ width, height, padding, t, titulo, subtitulo, rodape, corTitulo, tamanhoTitulo, alinhamentoTitulo, corSubtitulo });
 
-    const total = valores.reduce((a, b) => a + Math.max(0, Number(b) || 0), 0) || 1;
+    // Legenda responsiva: muitos itens em tela pequena agrupam a cauda em
+    // "Outros (n itens)" (maiores primeiro) em vez de estourar/cortar.
+    let labelsUso = labels, valoresUso = valores;
+    {
+      const maxItens = Math.max(3, Math.min(12, Math.floor((height - 56) / 26), width < 420 ? 6 : 12));
+      if (Array.isArray(valores) && valores.length > maxItens) {
+        const pares = valores.map((v, i) => ({ v: Math.max(0, Number(v) || 0), l: labels[i] || `Item ${i + 1}` }))
+          .sort((a, b) => b.v - a.v);
+        const cabeca = pares.slice(0, maxItens - 1), cauda = pares.slice(maxItens - 1);
+        labelsUso = [...cabeca.map(p => p.l), `Outros (${cauda.length} itens)`];
+        valoresUso = [...cabeca.map(p => p.v), cauda.reduce((a, p) => a + p.v, 0)];
+      }
+    }
+    const total = valoresUso.reduce((a, b) => a + Math.max(0, Number(b) || 0), 0) || 1;
     const hasLegend = posicaoLegenda !== 'none' && posicaoLegenda !== 'oculta';
     const cx = hasLegend ? (posicaoLegenda === 'bottom' ? width * 0.5 : width * 0.40) : width * 0.5;
     const cy = semi ? height * 0.70 : (posicaoLegenda === 'bottom' ? height * 0.44 : height * 0.54);
     const r = Math.max(10, Math.min(cx - 12, cy - 12, height - cy - 12,
       (hasLegend && posicaoLegenda !== 'bottom' ? width * 0.64 - cx : width - cx - 12)) - (semi ? 8 : 18));
     // legenda lateral cabe inteira: passo encolhe com muitos itens, nome trunca
-    const legN = Math.max(1, valores.length);
+    const legN = Math.max(1, valoresUso.length);
     const legStep = Math.min(30, Math.max(15, (height - 70) / legN));
     const legStartY = Math.max(46, (height - legStep * (legN - 1)) / 2);
     const legFont = legStep >= 26 ? 11.5 : legStep >= 20 ? 10.5 : 9.5;
-    const legMaxChars = Math.max(8, Math.floor((width * 0.30) / (legFont * 0.62)));
-    const legNome = (txt) => { const t = String(txt); return t.length > legMaxChars ? t.slice(0, legMaxChars - 1) + '…' : t; };
+    const legMaxChars = Math.max(8, Math.floor((width * (width < 520 ? 0.36 : 0.30)) / (legFont * 0.62)));
+    const legNome = (txt) => { const t = String(txt); if (t.length <= legMaxChars) return t;
+      const suf = (t.match(/(\d+)$/) || [])[1];
+      return suf ? t.slice(0, Math.max(4, legMaxChars - suf.length - 2)) + '…' + suf : t.slice(0, legMaxChars - 1) + '…'; };
 
     const defaultHole = isDonut ? (semi ? 0.65 : 0.6) : 0;
     const holeRatio = furo !== null ? Number(furo) : defaultHole;
@@ -1128,12 +1143,12 @@ export class GraficosProEngine {
     let svgSlices = '';
     let svgLegend = '';
 
-    valores.forEach((rawV, idx) => {
+    valoresUso.forEach((rawV, idx) => {
       const v = Math.max(0, Number(rawV) || 0);
       const ratio = v / total;
       const sliceAngle = ratio * angleSpan;
       const color = colors[idx % colors.length];
-      const lbl = labels[idx] || `Item ${idx + 1}`;
+      const lbl = labelsUso[idx] || `Item ${idx + 1}`;
       const pct = (ratio * 100).toFixed(1).replace('.', ',') + '%';
       const valorFmt = formatarNumero(v, { moeda });
       const isExploded = (destaqueFatia !== null && Number(destaqueFatia) === idx);
@@ -1188,7 +1203,7 @@ export class GraficosProEngine {
       // Legenda
       if (hasLegend) {
         if (posicaoLegenda === 'bottom') {
-          const itemW = width / Math.min(valores.length, 4);
+          const itemW = width / Math.min(valoresUso.length, 4);
           const col = idx % 4;
           const row = Math.floor(idx / 4);
           const legX = padding.left + col * itemW;
@@ -1202,7 +1217,7 @@ export class GraficosProEngine {
         } else {
           const legY = legStartY + idx * legStep;
           svgLegend += `
-              <g class="legend-item" transform="translate(${width * 0.68}, ${legY})">
+              <g class="legend-item" transform="translate(${width * (width < 520 ? 0.60 : 0.68)}, ${legY})">
                 <rect x="0" y="-8" width="12" height="12" rx="3" fill="${color}" />
                 <text x="18" y="0" fill="${t.textPrimary}" font-size="${legFont}" font-weight="600">${escapeXml(legNome(lbl))}</text>
                 <text x="18" y="${Math.min(15, legStep - 3)}" fill="${t.textMuted}" font-size="${legFont - 1.5}">${escapeXml(valorFmt)} • ${pct}</text>
@@ -1215,7 +1230,7 @@ export class GraficosProEngine {
     const displayCenterVal = centroValor !== null ? centroValor : formatarNumero(total, { compacto: true, moeda });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <style>
           .slice-path { transition: transform 0.2s ease, opacity 0.2s ease; transform-origin: ${cx}px ${cy}px; }
           .donut-slice:hover .slice-path { transform: scale(1.04); opacity: 0.9; filter: drop-shadow(0 0 10px rgba(0,0,0,0.5)); cursor: pointer; }
@@ -1313,7 +1328,7 @@ export class GraficosProEngine {
     }
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1388,7 +1403,7 @@ export class GraficosProEngine {
     const badgeW = Math.max(70, badgeStr.length * 8 + 24);
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <defs>
           <linearGradient id="kpiGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="${mainColor}" stop-opacity="0.35" />
@@ -1481,7 +1496,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${calcH}" width="${width}" height="${calcH}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${calcH}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         <style>
           ${animado ? `
             @keyframes progExpand { from { width: 0; } }
@@ -1596,7 +1611,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1663,7 +1678,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1729,7 +1744,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1818,7 +1833,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1904,7 +1919,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -1961,9 +1976,10 @@ export class GraficosProEngine {
       { x: padding.left + col1W, y: padding.top + b3H, w: col2W, h: b4H - 4, label: labels[3] || 'Cat 4', val: valores[3] || 0, cor: colors[3] },
       { x: padding.left + col1W, y: padding.top + b3H + b4H, w: col2W, h: b5H, label: labels[4] || 'Cat 5', val: valores[4] || 0, cor: colors[4 % colors.length] }
     ];
+    const boxesUso = boxes.filter((b, i) => i < valores.length && Number(valores[i]) > 0);
 
     let svgBoxes = '';
-    boxes.forEach(b => {
+    boxesUso.forEach(b => {
       const pct = ((b.val / total) * 100).toFixed(1).replace('.', ',');
       const textFill = getContrastTextColor(b.cor);
       const textHalo = getTextHaloStyle(textFill, '2.5px');
@@ -1977,7 +1993,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2043,7 +2059,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2103,7 +2119,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2159,7 +2175,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2225,7 +2241,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2292,7 +2308,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2359,7 +2375,7 @@ export class GraficosProEngine {
     const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
     const { svgHeader, svgFooter } = buildHeaderFooter({ width, height, padding, t, titulo, subtitulo, rodape });
 
-    const maxVal = valores[0] || 1;
+    const maxVal = Math.max(...valores.map(v => Math.max(0, Number(v) || 0)), 1);
     const rowH = (height - padding.top - padding.bottom) / valores.length;
     const funnelMaxW = (width - padding.left - padding.right) * 0.52;
 
@@ -2379,19 +2395,19 @@ export class GraficosProEngine {
       const color = colors[idx % colors.length];
       const lbl = labels[idx] || `Etapa ${idx + 1}`;
       const convTopPct = ((v / maxVal) * 100).toFixed(1) + '%';
-      const stepDropPct = idx > 0 ? (((valores[idx - 1] - v) / valores[idx - 1]) * 100).toFixed(0) : null;
+      const stepDropPct = (idx > 0 && valores[idx - 1] > v && valores[idx - 1] > 0) ? (((valores[idx - 1] - v) / valores[idx - 1]) * 100).toFixed(0) : null;
 
       svgRows += `
         <g class="funnel-row">
           <polygon points="${topX1},${y + 2} ${topX2},${y + 2} ${botX2},${y + rowH - 4} ${botX1},${y + rowH - 4}" fill="${color}" opacity="0.9" />
           <text x="${width * 0.58}" y="${y + rowH / 2 - 2}" fill="${t.textPrimary}" font-size="12.5" font-weight="700">${escapeXml(lbl)}</text>
-          <text x="${width * 0.58}" y="${y + rowH / 2 + 14}" fill="${t.textMuted}" font-size="11">${v.toLocaleString('pt-BR')} (${convTopPct})${stepDropPct ? ` • -${stepDropPct}% drop` : ''}</text>
+          <text x="${width * 0.58}" y="${y + rowH / 2 + 14}" fill="${t.textMuted}" font-size="11">${formatarNumero(v, { moeda: params.moeda || null })} (${convTopPct.replace('.', ',')})${stepDropPct ? ` • -${stepDropPct}% queda` : ''}</text>
         </g>
       `;
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2496,7 +2512,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2577,7 +2593,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2685,7 +2701,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2788,7 +2804,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2894,7 +2910,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -2938,7 +2954,7 @@ export class GraficosProEngine {
     }
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" role="img" aria-label="Sparkline" style="display:inline-block;overflow:visible">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" role="img" aria-label="Sparkline" style="display:inline-block;overflow:visible">
         <path d="${pathD}" fill="none" stroke="${mainColor}" stroke-width="2.5" stroke-linecap="round" />
         <circle cx="${points[points.length - 1].x}" cy="${points[points.length - 1].y}" r="3.5" fill="${mainColor}" />
       </svg>
@@ -2994,7 +3010,7 @@ export class GraficosProEngine {
     const gradId = `tickerGrad_${String(fnv1a(simbolo) || 'def').replace(/[^a-zA-Z0-9]/g, '')}`;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(simbolo)}: ${escapeXml(preco)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(simbolo)}: ${escapeXml(preco)}" style="${card.svgStyle}">
         <defs>
           <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="${chartColor}" stop-opacity="0.35" />
@@ -3143,7 +3159,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3219,7 +3235,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3313,7 +3329,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3408,7 +3424,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3488,7 +3504,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3552,7 +3568,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3590,7 +3606,7 @@ export class GraficosProEngine {
     const cxB = width / 2 + dist / 2;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3718,7 +3734,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3861,7 +3877,7 @@ export class GraficosProEngine {
     });
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -3998,7 +4014,7 @@ export class GraficosProEngine {
     `;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(titulo)}" style="${card.svgStyle}">
         ${card.rectBg}
         ${svgHeader}
         ${svgFooter}
@@ -4022,8 +4038,8 @@ export class GraficosProEngine {
     const t = TEMAS[tema] || TEMAS.dark;
 
     return `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Erro no Gráfico" style="width:100%;height:100%;max-width:100%;max-height:100%;display:block;overflow:hidden;background:${t.bg};border-radius:14px;border:1px solid rgba(239, 68, 68, 0.3)">
-        <rect width="${width}" height="${height}" rx="14" fill="${t.bg}" />
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Erro no Gráfico" style="width:100%;height:100%;max-width:100%;max-height:100%;display:block;overflow:hidden;background:${t.bg};border-radius:14px;border:1px solid rgba(239, 68, 68, 0.3)">
+        <rect width="100%" height="100%" rx="14" fill="${t.bg}" />
         <g transform="translate(24, 28)">
           <circle cx="20" cy="20" r="18" fill="rgba(239, 68, 68, 0.15)" stroke="#ef4444" stroke-width="2" />
           <text x="20" y="26" fill="#ef4444" font-size="18" font-weight="900" text-anchor="middle">!</text>
@@ -4685,7 +4701,9 @@ export async function handleRequest(request, env = {}, ctx = {}) {
   }
   params = { ...inferredParams, ...queryParams, ...params };
 
-  const rawTipo = (params.tipo || url.searchParams.get('tipo') || 'area').toLowerCase().trim();
+  const ALIASES_TIPO = { horizontal_bar:'bar_horizontal', doughnut:'donut', doughnut_chart:'donut', pie_chart:'pie', bar_chart:'bar', line_chart:'line', area_chart:'area', radar_chart:'radar', stacked:'stacked_bar', barras_horizontais:'bar_horizontal', pizza_rosca:'donut' };
+  const rawTipoBruto = String(params.tipo || url.searchParams.get('tipo') || 'area').toLowerCase().trim();
+  const rawTipo = ALIASES_TIPO[rawTipoBruto] || rawTipoBruto;
   const tema = (params.tema || url.searchParams.get('tema') || 'dark').toLowerCase();
   const paleta = (params.paleta || url.searchParams.get('paleta') || url.searchParams.get('cor') || 'emerald').toLowerCase();
   const corPrimaria = params.corPrimaria || url.searchParams.get('cor_hex') || null;
