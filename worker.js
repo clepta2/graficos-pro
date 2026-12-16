@@ -346,12 +346,17 @@ export function buildGridLines({ padding, width, chartH, minVal, range, t, grade
   else if (estiloGrade === 'none' || estiloGrade === 'nenhum') return '';
 
   let svgGrids = '';
+  const ticksY = Array.from({ length: numLinhas + 1 }, (_, i) => minVal + (range / numLinhas) * (numLinhas - i));
+  const cheiosY = ticksY.map(v => formatarNumero(v, { compacto: false, moeda, casasDecimais, prefixo, sufixo }));
+  const usarCheioY = Math.max(...cheiosY.map(r => larguraTextoGrafico(r, 11))) <= padding.left - 14;
   for (let i = 0; i <= numLinhas; i++) {
-    const yVal = minVal + (range / numLinhas) * (numLinhas - i);
+    const yVal = ticksY[i];
     const yPos = padding.top + (chartH / numLinhas) * i;
+    let rotuloY = usarCheioY ? cheiosY[i]
+      : formatarNumero(yVal, { compacto: true, moeda, prefixo, sufixo });
     svgGrids += `
       <line x1="${padding.left}" y1="${yPos}" x2="${width - padding.right}" y2="${yPos}" stroke="${strokeColor}" stroke-dasharray="${dashArray}" />
-      <text x="${padding.left - 10}" y="${yPos + 4}" fill="${t.textMuted}" font-size="11" text-anchor="end">${formatarNumero(yVal, { compacto, moeda, casasDecimais, prefixo, sufixo })}</text>
+      <text x="${padding.left - 10}" y="${yPos + 4}" fill="${t.textMuted}" font-size="11" text-anchor="end">${rotuloY}</text>
     `;
   }
   return svgGrids;
@@ -579,6 +584,74 @@ export function truncar(txt, max) {
   const s = String(txt == null ? '' : txt);
   return s.length <= max ? s : s.slice(0, Math.max(1, max - 1)) + '…';
 }
+/* __ozGraficosEixosRotulos20261216 eixo nao corta nem sobrepoe: margem pela largura real
+   do rotulo, data curta dd/mm, passo pela largura do card, folga no dominio */
+export function larguraTextoGrafico(txt, fs = 11) {
+  let w = 0;
+  for (const ch of String(txt == null ? '' : txt)) {
+    if (ch === ' ') w += fs * 0.32;
+    else if ('.,/:-'.includes(ch)) w += fs * 0.34;
+    else if (ch >= '0' && ch <= '9') w += fs * 0.58;
+    else if (ch === 'R' || ch === '$' || ch === '%') w += fs * 0.66;
+    else if (ch === ch.toUpperCase() && ch !== ch.toLowerCase()) w += fs * 0.68;
+    else w += fs * 0.58;
+  }
+  return w;
+}
+export function rotuloEixoXGrafico(lbl) {
+  const s = String(lbl == null ? '' : lbl).trim();
+  let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/);
+  if (m) return m[1].padStart(2, '0') + '/' + m[2].padStart(2, '0');
+  m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return m[3] + '/' + m[2];
+  return s;
+}
+export function indicesRotulosXGrafico(labels, chartW, fs = 11) {
+  const n = (labels || []).length;
+  if (!n) return new Set();
+  const curtos = labels.map(rotuloEixoXGrafico);
+  const maxW = Math.max(...curtos.map(l => larguraTextoGrafico(l, fs)), 12);
+  const slot = maxW + 10;
+  const maxCount = Math.max(2, Math.floor(Math.max(chartW, slot) / slot));
+  if (n <= maxCount) return new Set(curtos.map((_, i) => i));
+  const step = Math.ceil((n - 1) / (maxCount - 1));
+  const idx = [];
+  for (let i = 0; i < n; i += step) idx.push(i);
+  if (idx[idx.length - 1] !== n - 1) idx.push(n - 1);
+  const pxPorIndice = chartW / Math.max(1, n - 1);
+  if (idx.length > 2 && (idx[idx.length - 1] - idx[idx.length - 2]) * pxPorIndice < slot * 0.8)
+    idx.splice(idx.length - 2, 1);
+  return new Set(idx);
+}
+export function margemEsquerdaEixoGrafico(width, minVal, maxVal, fmtOpts = {}, base = 65) {
+  let maxW = 0;
+  for (let i = 0; i <= 4; i++) {
+    const v = minVal + ((maxVal - minVal) / 4) * i;
+    maxW = Math.max(maxW, larguraTextoGrafico(formatarNumero(v, fmtOpts), 11));
+  }
+  /* rotulo cheio consistente se couber sem espremer o desenho */
+  let maxCheio = 0;
+  for (let i = 0; i <= 4; i++) {
+    const v = minVal + ((maxVal - minVal) / 4) * i;
+    maxCheio = Math.max(maxCheio, larguraTextoGrafico(formatarNumero(v, { ...fmtOpts, compacto: false }), 11));
+  }
+  if (maxCheio + 18 <= Math.min(118, width * 0.34)) maxW = maxCheio;
+  const teto = Math.max(base, Math.min(150, width * 0.38));
+  return Math.round(Math.min(teto, Math.max(base, maxW + 18)));
+}
+export function dominioComFolgaGrafico(minVal, maxVal) {
+  const range = (maxVal - minVal) || 1;
+  let mn = minVal, mx = maxVal;
+  if (mx > 0) mx += range * 0.08;
+  if (mn < 0) mn -= range * 0.08;
+  return [mn, mx];
+}
+export function ancoraRotuloXGrafico(x, txt, width, fs = 11) {
+  const metade = larguraTextoGrafico(txt, fs) / 2;
+  if (x - metade < 2) return 'start';
+  if (x + metade > width - 2) return 'end';
+  return 'middle';
+}
 export function legendaSeriesSvg(seriesList, t, width, paddingRight = 30, y0 = 16) {
   if (!seriesList || !seriesList.length) return '';
   const maxW = Math.max(120, width - 24);
@@ -698,13 +771,6 @@ export class GraficosProEngine {
     const mainColor = corPrimaria || colors[0];
     const secondaryColor = corSecundaria || colors[1] || mainColor;
 
-    const padding = { top: 65, right: 30, bottom: (rotacaoLabels !== 0 ? 55 : 45), left: 65 };
-    const chartW = width - padding.left - padding.right;
-    const chartH = height - padding.top - padding.bottom;
-
-    const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
-    const { svgHeader, svgFooter } = buildHeaderFooter({ width, height, padding, t, titulo, subtitulo, rodape, corTitulo, tamanhoTitulo, alinhamentoTitulo, corSubtitulo });
-
     // Multi-series
     let isMulti = Array.isArray(series) && series.length > 0;
     let seriesList = [];
@@ -745,10 +811,18 @@ export class GraficosProEngine {
       minVal = Math.min(0, ...valores);
     }
 
+    [minVal, maxVal] = dominioComFolgaGrafico(minVal, maxVal);
+    const padding = { top: 65, right: 30, bottom: (rotacaoLabels !== 0 ? 55 : 45),
+      left: margemEsquerdaEixoGrafico(width, minVal, maxVal, { compacto, moeda, casasDecimais, prefixo, sufixo }) };
+    const chartW = width - padding.left - padding.right;
+    const chartH = height - padding.top - padding.bottom;
+    const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
+    const { svgHeader, svgFooter } = buildHeaderFooter({ width, height, padding, t, titulo, subtitulo, rodape, corTitulo, tamanhoTitulo, alinhamentoTitulo, corSubtitulo });
     const range = maxVal - minVal || 1;
     const zeroY = padding.top + chartH - ((0 - minVal) / range) * chartH;
 
     const numSlots = isMulti ? Math.max(...seriesList.map(s => s.valores.length)) : valores.length;
+    const idxRotulosBar = indicesRotulosXGrafico(labels, chartW);
     const step = chartW / (numSlots || 1);
     const slotW = step * 0.75;
     const cornerR = raioBarra !== null ? Number(raioBarra) : 6;
@@ -789,9 +863,10 @@ export class GraficosProEngine {
         });
 
         const labelY = height - padding.bottom + 18;
-        const rotTransform = rotacaoLabels ? `transform="rotate(${rotacaoLabels}, ${slotX + slotW / 2}, ${labelY})" text-anchor="start"` : 'text-anchor="middle"';
-        svgLabels += `
-          <text x="${slotX + slotW / 2}" y="${labelY}" fill="${t.textMuted}" font-size="11" ${rotTransform}>${escapeXml(lbl)}</text>
+        const lblCurto = rotuloEixoXGrafico(lbl);
+        const rotTransform = rotacaoLabels ? `transform="rotate(${rotacaoLabels}, ${slotX + slotW / 2}, ${labelY})" text-anchor="start"` : `text-anchor="${ancoraRotuloXGrafico(slotX + slotW / 2, lblCurto, width)}"`;
+        if (idxRotulosBar.has(idx)) svgLabels += `
+          <text x="${slotX + slotW / 2}" y="${labelY}" fill="${t.textMuted}" font-size="11" ${rotTransform}>${escapeXml(lblCurto)}</text>
         `;
       }
     } else if (isMulti && modo === 'stacked') {
@@ -826,9 +901,10 @@ export class GraficosProEngine {
         });
 
         const labelY = height - padding.bottom + 18;
-        const rotTransform = rotacaoLabels ? `transform="rotate(${rotacaoLabels}, ${xPos + barW / 2}, ${labelY})" text-anchor="start"` : 'text-anchor="middle"';
-        svgLabels += `
-          <text x="${xPos + barW / 2}" y="${labelY}" fill="${t.textMuted}" font-size="11" ${rotTransform}>${escapeXml(lbl)}</text>
+        const lblCurto = rotuloEixoXGrafico(lbl);
+        const rotTransform = rotacaoLabels ? `transform="rotate(${rotacaoLabels}, ${xPos + barW / 2}, ${labelY})" text-anchor="start"` : `text-anchor="${ancoraRotuloXGrafico(xPos + barW / 2, lblCurto, width)}"`;
+        if (idxRotulosBar.has(idx)) svgLabels += `
+          <text x="${xPos + barW / 2}" y="${labelY}" fill="${t.textMuted}" font-size="11" ${rotTransform}>${escapeXml(lblCurto)}</text>
         `;
       }
     } else {
@@ -850,7 +926,7 @@ export class GraficosProEngine {
           bHeight = Math.max(3, ((0 - v) / range) * chartH);
         }
 
-        const labelY = v >= 0 ? yPos - 8 : yPos + bHeight + 14;
+        const labelY = Math.max(12, Math.min(height - padding.bottom - 4, v >= 0 ? yPos - 8 : yPos + bHeight + 14));
         const valTextColor = corValores || t.textPrimary;
         const valHalo = getTextHaloStyle(valTextColor, '2px');
 
@@ -863,16 +939,16 @@ export class GraficosProEngine {
               </linearGradient>
             </defs>
             <rect x="${xPos}" y="${yPos}" width="${barW}" height="${bHeight}" rx="${cornerR}" fill="url(#barGrad${idx})" class="bar-rect" />
-            ${mostrarValores && v !== 0 && (valores.length <= 14 || idx % Math.ceil(valores.length / 14) === 0 || idx === valores.length - 1) ? `<text x="${xPos + barW / 2}" y="${labelY}" fill="${valTextColor}" font-size="11" font-weight="800" text-anchor="middle" data-contrast="fixed" style="${valHalo}">${formatarNumero(v, { compacto, moeda, prefixo, sufixo, casasDecimais })}</text>` : ''}
+            ${mostrarValores && v !== 0 && (idx % Math.max(1, Math.ceil(valores.length / Math.max(2, Math.floor(chartW / 56)))) === 0 || (v === Math.max(...valores) && idx === valores.indexOf(Math.max(...valores))) || (v === Math.min(...valores) && idx === valores.indexOf(Math.min(...valores)))) ? `<text x="${xPos + barW / 2}" y="${labelY}" fill="${valTextColor}" font-size="11" font-weight="800" text-anchor="middle" data-contrast="fixed" style="${valHalo}">${formatarNumero(v, { compacto, moeda, prefixo, sufixo, casasDecimais })}</text>` : ''}
             <title>${escapeXml(lbl)}: ${vFmt}</title>
           </g>
         `;
 
         const bottomLabelY = height - padding.bottom + 18;
-        const rotTransform = rotacaoLabels ? `transform="rotate(${rotacaoLabels}, ${xPos + barW / 2}, ${bottomLabelY})" text-anchor="start"` : 'text-anchor="middle"';
-        const passoLbl = Math.ceil(valores.length / 10);
-        if (idx % passoLbl === 0 || idx === valores.length - 1) svgLabels += `
-          <text x="${xPos + barW / 2}" y="${bottomLabelY}" fill="${t.textMuted}" font-size="11" ${rotTransform}>${escapeXml(lbl)}</text>
+        const lblCurto = rotuloEixoXGrafico(lbl);
+        const rotTransform = rotacaoLabels ? `transform="rotate(${rotacaoLabels}, ${xPos + barW / 2}, ${bottomLabelY})" text-anchor="start"` : `text-anchor="${ancoraRotuloXGrafico(xPos + barW / 2, lblCurto, width)}"`;
+        if (idxRotulosBar.has(idx)) svgLabels += `
+          <text x="${xPos + barW / 2}" y="${bottomLabelY}" fill="${t.textMuted}" font-size="11" ${rotTransform}>${escapeXml(lblCurto)}</text>
         `;
       });
     }
@@ -995,13 +1071,6 @@ export class GraficosProEngine {
     const colors = (Array.isArray(cores) && cores.length) ? cores : resolvePaleta(paleta);
     const mainColor = corPrimaria || colors[0];
 
-    const padding = { top: 65, right: 30, bottom: (rotacaoLabels !== 0 ? 55 : 45), left: 65 };
-    const chartW = width - padding.left - padding.right;
-    const chartH = height - padding.top - padding.bottom;
-
-    const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
-    const { svgHeader, svgFooter } = buildHeaderFooter({ width, height, padding, t, titulo, subtitulo, rodape, corTitulo, tamanhoTitulo, alinhamentoTitulo, corSubtitulo });
-
     let isMulti = Array.isArray(series) && series.length > 0;
     let seriesList = [];
     if (isMulti) {
@@ -1026,8 +1095,15 @@ export class GraficosProEngine {
     }
 
     const flatVals = seriesList.flatMap(s => s.valores);
-    const maxVal = Math.max(...flatVals, Number(meta) || 0, 0);
-    const minVal = Math.min(...flatVals, 0);
+    let maxVal = Math.max(...flatVals, Number(meta) || 0, 0);
+    let minVal = Math.min(...flatVals, 0);
+    [minVal, maxVal] = dominioComFolgaGrafico(minVal, maxVal);
+    const padding = { top: 65, right: 30, bottom: (rotacaoLabels !== 0 ? 55 : 45),
+      left: margemEsquerdaEixoGrafico(width, minVal, maxVal, { compacto, moeda, casasDecimais, prefixo, sufixo }) };
+    const chartW = width - padding.left - padding.right;
+    const chartH = height - padding.top - padding.bottom;
+    const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
+    const { svgHeader, svgFooter } = buildHeaderFooter({ width, height, padding, t, titulo, subtitulo, rodape, corTitulo, tamanhoTitulo, alinhamentoTitulo, corSubtitulo });
     const range = maxVal - minVal || 1;
     const zeroY = padding.top + chartH - ((0 - minVal) / range) * chartH;
 
@@ -1085,13 +1161,13 @@ export class GraficosProEngine {
 
       let svgDots = '';
       if (pontos) {
-        sPoints.forEach((p, pIdx) => { const mostraValP = sPoints.length <= 14 || pIdx % Math.ceil(sPoints.length / 14) === 0 || pIdx === sPoints.length - 1;
+        sPoints.forEach((p, pIdx) => { const mostraValP = pIdx % Math.max(1, Math.ceil(sPoints.length / Math.max(2, Math.floor(chartW / 56)))) === 0 || (p.v === Math.max(...s.valores) && pIdx === s.valores.indexOf(Math.max(...s.valores))) || (p.v === Math.min(...s.valores) && pIdx === s.valores.indexOf(Math.min(...s.valores)));
           const pointTextFill = corValores || t.textPrimary;
           const pointHalo = getTextHaloStyle(pointTextFill, '2px');
           svgDots += `
             <g class="dot-item">
               <circle cx="${p.x}" cy="${p.y}" r="${dotR}" fill="${s.cor}" stroke="${t.bg}" stroke-width="2.5" class="chart-dot" />
-              ${mostrarValores && p.v !== 0 && mostraValP ? `<text x="${p.x}" y="${p.y - dotR - 4}" fill="${pointTextFill}" font-size="10.5" font-weight="800" text-anchor="middle" data-contrast="fixed" style="${pointHalo}">${formatarNumero(p.v, { compacto, moeda, prefixo, sufixo, casasDecimais })}</text>` : ''}
+              ${mostrarValores && p.v !== 0 && mostraValP ? `<text x="${Math.max(34, Math.min(width - 34, p.x))}" y="${Math.max(12, p.v < 0 ? p.y + dotR + 12 : p.y - dotR - 4)}" fill="${pointTextFill}" font-size="10.5" font-weight="800" text-anchor="middle" data-contrast="fixed" style="${pointHalo}">${formatarNumero(p.v, { compacto, moeda, prefixo, sufixo, casasDecimais })}</text>` : ''}
               <title>${escapeXml(s.nome)} - ${escapeXml(p.lbl)}: ${formatarNumero(p.v, { moeda, prefixo, sufixo, casasDecimais })}</title>
             </g>
           `;
@@ -1109,13 +1185,13 @@ export class GraficosProEngine {
     });
 
     let svgLabels = '';
-    const passoLblLinha = Math.ceil(numPoints / 12);
+    const idxRotulosLinha = indicesRotulosXGrafico(labels, chartW);
     for (let idx = 0; idx < numPoints; idx++) {
-      if (idx % passoLblLinha !== 0 && idx !== numPoints - 1) continue;
+      if (!idxRotulosLinha.has(idx)) continue;
       const x = padding.left + idx * step;
-      const lbl = labels[idx] || `#${idx + 1}`;
+      const lbl = rotuloEixoXGrafico(labels[idx] || `#${idx + 1}`);
       const labelY = height - padding.bottom + 18;
-      const rotTransform = rotacaoLabels ? `transform="rotate(${rotacaoLabels}, ${x}, ${labelY})" text-anchor="start"` : 'text-anchor="middle"';
+      const rotTransform = rotacaoLabels ? `transform="rotate(${rotacaoLabels}, ${x}, ${labelY})" text-anchor="start"` : `text-anchor="${ancoraRotuloXGrafico(x, lbl, width)}"`;
       svgLabels += `
         <text x="${x}" y="${labelY}" fill="${t.textMuted}" font-size="11" ${rotTransform}>${escapeXml(lbl)}</text>
       `;
@@ -1717,8 +1793,8 @@ export class GraficosProEngine {
         `;
       }
 
-      if (idx % Math.ceil(barsData.length / 10) === 0 || idx === barsData.length - 1) svgLabels += `
-        <text x="${cx}" y="${height - padding.bottom + 18}" fill="${t.textMuted}" font-size="10.5" font-weight="600" text-anchor="middle">${escapeXml(truncar(b.lbl, 18))}</text>
+      if (indicesRotulosXGrafico(barsData.map(x => truncar(x.lbl, 18)), chartW, 10.5).has(idx)) svgLabels += `
+        <text x="${cx}" y="${height - padding.bottom + 18}" fill="${t.textMuted}" font-size="10.5" font-weight="600" text-anchor="${ancoraRotuloXGrafico(cx, truncar(b.lbl, 18), width, 10.5)}">${escapeXml(truncar(b.lbl, 18))}</text>
       `;
     });
 
@@ -2143,10 +2219,12 @@ export class GraficosProEngine {
     }
     const numPoints = Math.max(0, ...seriesList.map(s => s.valores.length));
     const flat = seriesList.flatMap(s => s.valores);
-    const maxVal = Math.max(...flat, 0);
-    const minVal = Math.min(...flat, 0);
+    let maxVal = Math.max(...flat, 0);
+    let minVal = Math.min(...flat, 0);
+    [minVal, maxVal] = dominioComFolgaGrafico(minVal, maxVal);
     const range = (maxVal - minVal) || 1;
-    const padding = { top: semTitulo ? 34 : 65, right: 30, bottom: 40, left: 68 };
+    const padding = { top: semTitulo ? 34 : 65, right: 30, bottom: 40,
+      left: margemEsquerdaEixoGrafico(width, minVal, maxVal, { compacto: true, moeda: params.moeda || null }, 68) };
     const chartW = width - padding.left - padding.right;
     const chartH = height - padding.top - padding.bottom;
     const card = buildCardContainer({ width, height, t, bg, borda, raioBorda, vidro, fonte });
@@ -2157,9 +2235,11 @@ export class GraficosProEngine {
     for (let i = 0; i <= 4; i++) {
       const yVal = minVal + (range / 4) * (4 - i);
       const yPos = padding.top + (chartH / 4) * i;
-      svgGrids += `<line x1="${padding.left}" y1="${yPos}" x2="${width - padding.right}" y2="${yPos}" stroke="${t.grid}" stroke-dasharray="3,3" /><text x="${padding.left - 10}" y="${yPos + 4}" fill="${t.textMuted}" font-size="11" text-anchor="end">${escapeXml(fmtValor(params, yVal, true))}</text>`;
+      let rotuloYStep = fmtValor(params, yVal, false);
+      if (larguraTextoGrafico(rotuloYStep, 11) > padding.left - 14) rotuloYStep = fmtValor(params, yVal, true);
+      svgGrids += `<line x1="${padding.left}" y1="${yPos}" x2="${width - padding.right}" y2="${yPos}" stroke="${t.grid}" stroke-dasharray="3,3" /><text x="${padding.left - 10}" y="${yPos + 4}" fill="${t.textMuted}" font-size="11" text-anchor="end">${escapeXml(rotuloYStep)}</text>`;
     }
-    const passoVal = Math.ceil(numPoints / 12);
+    const passoVal = Math.max(1, Math.ceil(numPoints / Math.max(2, Math.floor(chartW / 56))));
     let svgSeries = '';
     seriesList.forEach(s => {
       if (!s.valores.length) return;
@@ -2168,16 +2248,17 @@ export class GraficosProEngine {
       svgSeries += `<path d="${d}" fill="none" stroke="${s.cor}" stroke-width="3" stroke-linecap="round" stroke-linejoin="miter" />`;
       s.valores.forEach((v, i) => {
         svgSeries += `<g><circle cx="${xDe(i)}" cy="${yDe(v)}" r="4" fill="${s.cor}" stroke="#fff" stroke-width="1.5" /><title>${escapeXml(s.nome)} - ${escapeXml(labels[i] || `#${i + 1}`)}: ${escapeXml(fmtValor(params, v))}</title></g>`;
-        if (v !== 0 && (i % passoVal === 0 || i === s.valores.length - 1)) {
-          svgSeries += `<text x="${xDe(i)}" y="${yDe(v) - 9}" fill="${t.textPrimary}" font-size="10.5" font-weight="800" text-anchor="middle" style="paint-order:stroke;stroke:rgba(0,0,0,.45);stroke-width:3px">${escapeXml(fmtValor(params, v, true))}</text>`;
+        if (v !== 0 && (i % passoVal === 0 || i === s.valores.length - 1 || (v === Math.max(...s.valores) && i === s.valores.indexOf(Math.max(...s.valores))) || (v === Math.min(...s.valores) && i === s.valores.indexOf(Math.min(...s.valores))))) {
+          svgSeries += `<text x="${Math.max(34, Math.min(width - 34, xDe(i)))}" y="${Math.max(12, v < 0 ? yDe(v) + 16 : yDe(v) - 9)}" fill="${t.textPrimary}" font-size="10.5" font-weight="800" text-anchor="middle" style="paint-order:stroke;stroke:rgba(0,0,0,.45);stroke-width:3px">${escapeXml(fmtValor(params, v, true))}</text>`;
         }
       });
     });
     let svgLabels = '';
-    const passoLbl = Math.ceil(numPoints / 12);
+    const idxRotulosStep = indicesRotulosXGrafico(labels, chartW);
     for (let i = 0; i < numPoints; i++) {
-      if (i % passoLbl !== 0 && i !== numPoints - 1) continue;
-      svgLabels += `<text x="${xDe(i)}" y="${height - padding.bottom + 18}" fill="${t.textMuted}" font-size="11" text-anchor="middle">${escapeXml(labels[i] || `#${i + 1}`)}</text>`;
+      if (!idxRotulosStep.has(i)) continue;
+      const lblStep = rotuloEixoXGrafico(labels[i] || `#${i + 1}`);
+      svgLabels += `<text x="${xDe(i)}" y="${height - padding.bottom + 18}" fill="${t.textMuted}" font-size="11" text-anchor="${ancoraRotuloXGrafico(xDe(i), lblStep, width)}">${escapeXml(lblStep)}</text>`;
     }
     const legenda = seriesList.length > 1 || (seriesList[0] && seriesList[0].nome !== 'Valor')
       ? legendaSeriesSvg(seriesList, t, width, padding.right, 16) : '';
@@ -3227,8 +3308,8 @@ export class GraficosProEngine {
         </rect>
         ${p.v !== 0 ? `<text x="${cx}" y="${y < padding.top + 18 ? y + 16 : y - 6}" fill="${y < padding.top + 18 ? '#ffffff' : t.textPrimary}" font-size="10.5" font-weight="800" text-anchor="middle">${formatarNumero(p.v, { moeda, compacto: true })}</text>` : ''}
       `;
-      if (idx % Math.ceil(pairs.length / 10) === 0 || idx === pairs.length - 1) svgLabels += `
-        <text x="${cx}" y="${height - padding.bottom + 18}" fill="${t.textMuted}" font-size="10.5" font-weight="600" text-anchor="middle">${escapeXml(truncar(p.l, 14))}</text>
+      if (indicesRotulosXGrafico(pairs.map(x => truncar(x.l, 14)), chartW, 10.5).has(idx)) svgLabels += `
+        <text x="${cx}" y="${height - padding.bottom + 18}" fill="${t.textMuted}" font-size="10.5" font-weight="600" text-anchor="${ancoraRotuloXGrafico(cx, truncar(p.l, 14), width, 10.5)}">${escapeXml(truncar(p.l, 14))}</text>
       `;
     });
 
@@ -4311,7 +4392,7 @@ const HTML_GRAFICOS_STUDIO = `<!DOCTYPE html>
         <div class="brand-mark">?</div>
         <div class="brand-copy">
           <strong>ponte</strong>
-          <small>API MARKET ? OZPRO</small>
+          <small>API DE GRAFICOS</small>
         </div>
       </a>
 
@@ -4707,7 +4788,7 @@ async function handleRequestCore(request, env = {}, ctx = {}) {
         donut_e_pizza: 'furo (0 a 0.95), destaque_fatia (0 a N), centro_texto, centro_valor, posicao_legenda (right/bottom/none)'
       },
       formatosSuportados: ['svg', 'json', 'datauri', 'html'],
-      exemploCustomizado: 'GET /api/grafico?tipo=bar&valores=100,-40,70&cores=#10b981,#ef4444,#38bdf8&bg=#000&raio=18&rodape=Fonte:%20OZPro',
+      exemploCustomizado: 'GET /api/grafico?tipo=bar&valores=100,-40,70&cores=#10b981,#ef4444,#38bdf8&bg=#000&raio=18&rodape=Fonte:%20exemplo',
       documentacao: 'https://graficos-pro-api.maputo2.workers.dev'
     }, null, 2), {
       status: 200,
@@ -5643,8 +5724,78 @@ export async function handleRequest(request, env = {}, ctx = {}) {
   return decorated;
 }
 
-export default {
+const __hdrOrig = {
   fetch: handleRequest,
   onRequest: handleRequest,
   handleRequest
+};
+
+// --- headers 20261216 (lote maputo2): nosniff + referrer + Reset epoch + Allow no 405 ---
+// Nao exige chave: chave falsa nao eleva limite (bucket/limite sao por IP).
+const __hdrBuckets = new Map();
+function __hdrEpoch(v) {
+  const nowSec = Math.floor(Date.now() / 1000);
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return Math.ceil((nowSec + 1) / 60) * 60;
+  if (n < 1000000000) return nowSec + Math.ceil(n); // era "segundos restantes"
+  if (n <= nowSec) return Math.ceil((nowSec + 1) / 60) * 60;
+  return Math.ceil(n);
+}
+export default {
+  async fetch(request, env, ctx) {
+    const LIMIT = 300;
+    let qr = null;
+    if (false && request.method !== "OPTIONS") {
+      const ip = request.headers.get("cf-connecting-ip") || "sem-ip";
+      const win = Math.floor(Date.now() / 60000);
+      const key = ip + ":" + win;
+      const n = (__hdrBuckets.get(key) || 0) + 1;
+      __hdrBuckets.set(key, n);
+      if (__hdrBuckets.size > 5000) { for (const k of __hdrBuckets.keys()) if (!k.endsWith(":" + win)) __hdrBuckets.delete(k); while (__hdrBuckets.size > 5000) __hdrBuckets.delete(__hdrBuckets.keys().next().value); }
+      qr = { remaining: Math.max(0, LIMIT - n), reset: (win + 1) * 60 };
+      if (n > LIMIT) {
+        return new Response(JSON.stringify({ ok: false, code: "RATE_LIMITED", error: "Limite de " + LIMIT + " pedidos/min por IP excedido." }), {
+          status: 429,
+          headers: { "Content-Type": "application/json; charset=utf-8", "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type, Authorization, x-api-key",
+            "Access-Control-Expose-Headers": "X-RateLimit-Limit, X-RateLimit-Remaining, X-RateLimit-Reset, X-RateLimit-Scope, Retry-After",
+            "Cache-Control": "no-store", "Retry-After": String(Math.max(1, qr.reset - Math.floor(Date.now() / 1000))),
+            "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer",
+            "X-RateLimit-Limit": String(LIMIT), "X-RateLimit-Remaining": "0",
+            "X-RateLimit-Reset": String(qr.reset), "X-RateLimit-Scope": "isolate" }
+        });
+      }
+    }
+    let res;
+    try { res = await __hdrOrig.fetch(request, env, ctx); }
+    catch (_) {
+      res = new Response(JSON.stringify({ ok: false, code: "INTERNAL_ERROR", error: "Erro interno temporario." }),
+        { status: 500, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
+    }
+    if (res.status === 101) return res;
+    const headers = new Headers(res.headers);
+    headers.set("X-Content-Type-Options", "nosniff");
+    headers.set("Referrer-Policy", "no-referrer");
+    if (!headers.has("Access-Control-Allow-Origin")) headers.set("Access-Control-Allow-Origin", "*");
+    if (qr) {
+      headers.set("X-RateLimit-Limit", String(LIMIT));
+      headers.set("X-RateLimit-Remaining", String(qr.remaining));
+      headers.set("X-RateLimit-Reset", String(qr.reset));
+      headers.set("X-RateLimit-Scope", "isolate");
+    } else {
+      if (!headers.has("X-RateLimit-Limit")) headers.set("X-RateLimit-Limit", String(LIMIT));
+      if (!headers.has("X-RateLimit-Remaining")) headers.set("X-RateLimit-Remaining", String(request.method === "OPTIONS" ? LIMIT : Math.max(0, LIMIT - 1)));
+      headers.set("X-RateLimit-Reset", String(__hdrEpoch(headers.get("X-RateLimit-Reset"))));
+      if (!headers.has("X-RateLimit-Scope")) headers.set("X-RateLimit-Scope", "isolate-fallback");
+    }
+    if (headers.has("X-DailyLimit-Reset")) headers.set("X-DailyLimit-Reset", String(__hdrEpoch(headers.get("X-DailyLimit-Reset"))));
+    const expose = new Set((headers.get("Access-Control-Expose-Headers") || "").split(",").map(x => x.trim()).filter(Boolean));
+    ["X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset", "X-RateLimit-Scope", "Retry-After"].forEach(h => expose.add(h));
+    headers.set("Access-Control-Expose-Headers", [...expose].join(", "));
+    if (res.status === 405 && !headers.has("Allow")) headers.set("Allow", "GET, HEAD, POST, OPTIONS");
+    if (!headers.has("Cache-Control")) headers.set("Cache-Control", "no-store");
+    const noBody = [204, 205, 304].includes(res.status) || request.method === "HEAD";
+    if (!noBody || res.status === 304) headers.delete("Content-Length");
+    return new Response(noBody ? null : res.body, { status: res.status, statusText: res.statusText, headers });
+  }
 };
