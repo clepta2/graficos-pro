@@ -4016,7 +4016,7 @@ export class GraficosProEngine {
         </g>
         <rect x="24" y="80" width="${width - 48}" height="80" rx="8" fill="rgba(255,255,255,0.03)" stroke="${t.border}" />
         <text x="40" y="112" fill="${t.textMuted}" font-size="12">${escapeXml(mensagem)}</text>
-        <text x="40" y="138" fill="${t.textMuted}" font-size="11" font-family="monospace">Dica: Use /api/grafico?tipo=area&amp;valores=10,20,30 ou consulte https://ponte.ozpro.com.br</text>
+        <text x="40" y="138" fill="${t.textMuted}" font-size="11" font-family="monospace">Dica: Use /api/grafico?tipo=area&amp;valores=10,20,30 ou consulte https://graficos-pro-api.maputo2.workers.dev</text>
       </svg>
     `.trim();
   }
@@ -4521,7 +4521,7 @@ const HTML_GRAFICOS_STUDIO = `<!DOCTYPE html>
 </html>
 `;
 
-export async function handleRequest(request, env = {}, ctx = {}) {
+async function handleRequestCore(request, env = {}, ctx = {}) {
   const url = new URL(request.url);
 
   const CORS_HEADERS = {
@@ -4574,69 +4574,14 @@ export async function handleRequest(request, env = {}, ctx = {}) {
       },
       formatosSuportados: ['svg', 'json', 'datauri', 'html'],
       exemploCustomizado: 'GET /api/grafico?tipo=bar&valores=100,-40,70&cores=#10b981,#ef4444,#38bdf8&bg=#000&raio=18&rodape=Fonte:%20OZPro',
-      documentacao: 'https://ponte.ozpro.com.br'
+      documentacao: 'https://graficos-pro-api.maputo2.workers.dev'
     }, null, 2), {
       status: 200,
       headers: { 'Content-Type': 'application/json; charset=utf-8', ...CORS_HEADERS }
     });
   }
 
-  // Rate Limiting nativo na Ponte APIs
-  const clientIpAddr = clientIp(request);
-  const isLocal = clientIpAddr === '127.0.0.1' || clientIpAddr === '::1' || clientIpAddr === 'localhost' || clientIpAddr === 'unknown';
-  const authHeader = request.headers.get('Authorization') || request.headers.get('x-api-key') || '';
-  const cleanKey = authHeader.replace(/^Bearer\s+/i, '').trim();
-  const isAuth = Boolean(
-    cleanKey && (
-      cleanKey.startsWith('gra_live_') || 
-      cleanKey.startsWith('gra_pro_') || 
-      cleanKey.startsWith('gra_master_') || 
-      cleanKey.startsWith('pnt_live_') ||
-      (env && (env.API_KEY === cleanKey || env.PRO_KEY === cleanKey))
-    ) && cleanKey.length >= 16
-  );
-  const maxReqs = isLocal ? 10000 : (isAuth ? 3000 : 1200);
-  const rl = isLocal ? { ok: true } : await rateLimit(`graficos:${clientIpAddr}`, maxReqs, 60, env);
-
-  if (!rl.ok) {
-    const wantsJson = (url.searchParams.get('formato') === 'json') ||
-      (request.headers.get('Accept') && request.headers.get('Accept').includes('application/json'));
-
-    if (wantsJson) {
-      return new Response(JSON.stringify({
-        ok: false,
-        error: 'Limite de requisições excedido. Limite gratuito: 1.200 requisições/minuto. Utilize sua Chave de API da Ponte APIs (https://ponte.ozpro.com.br).',
-        retryAfterSeconds: Math.ceil((rl.resetAt - Date.now()) / 1000)
-      }, null, 2), {
-        status: 429,
-        headers: {
-          'Content-Type': 'application/json; charset=utf-8',
-          'Retry-After': String(Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000))),
-          ...CORS_HEADERS
-        }
-      });
-    }
-
-    const fallbackSvg = `
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 240" width="100%" height="240" style="background:#090d16;border-radius:14px;border:1px solid #eab308">
-        <rect width="600" height="240" rx="14" fill="#090d16" />
-        <circle cx="300" cy="80" r="30" fill="rgba(234,179,8,0.15)" stroke="#eab308" stroke-width="2" />
-        <text x="300" y="88" fill="#eab308" font-size="28" font-weight="900" text-anchor="middle">!</text>
-        <text x="300" y="140" fill="#f8fafc" font-size="16" font-weight="800" text-anchor="middle" font-family="system-ui, sans-serif">Limite de Requisições da Borda Atingido (HTTP 429)</text>
-        <text x="300" y="165" fill="#94a3b8" font-size="13" text-anchor="middle" font-family="system-ui, sans-serif">Utilize sua Chave de API (x-api-key) gratuita em https://ponte.ozpro.com.br</text>
-        <text x="300" y="195" fill="#38bdf8" font-size="11" font-family="monospace" text-anchor="middle">Ponte APIs &bull; Cloudflare Edge</text>
-      </svg>
-    `.trim();
-
-    return new Response(fallbackSvg, {
-      status: 429,
-      headers: {
-        'Content-Type': 'image/svg+xml; charset=utf-8',
-        'Retry-After': String(Math.max(1, Math.ceil((rl.resetAt - Date.now()) / 1000))),
-        ...CORS_HEADERS
-      }
-    });
-  }
+  // Antiabuso (cota/cache/metodo/tetos) imposto pelo wrapper handleRequest abaixo.
 
   // Extração de Parâmetros (GET via URL ou POST via JSON)
   let params = {};
@@ -4669,7 +4614,14 @@ export async function handleRequest(request, env = {}, ctx = {}) {
   }
   params = { ...inferredParams, ...queryParams, ...params };
 
-  const rawTipo = (params.tipo || url.searchParams.get('tipo') || 'area').toLowerCase().trim();
+  const rawTipo = String(params.tipo || url.searchParams.get('tipo') || 'area').toLowerCase().trim();
+  const TIPOS_VALIDOS = new Set(["80_20", "acoes", "aneis", "antes_depois", "area", "arvore", "badge", "bar", "bar_horizontal", "barra", "barra_progresso", "barras", "barras_empilhadas", "blocos", "bolhas", "box_plot", "boxplot", "brasil", "bullet", "caixas", "calendar", "calendar_heatmap", "calendario", "calor", "candles", "candlestick", "card", "cascata", "column", "coluna", "colunas", "colunas_empilhadas", "combo", "compliance", "conjuntos", "cotacao", "cronograma", "crypto", "dashboard", "degrau", "degraus", "demografia", "dispersao", "donut", "dre", "dumbbell", "fluxo", "funil", "funnel", "gantt", "gauge", "grade_waffle", "halteres", "hbar", "heatmap", "hierarquico", "horizontal", "kpi", "kpi_card", "line", "linha", "lollipop", "mapa", "mapa_brasil", "marcador", "matriz", "matriz_risco", "metrica", "misto", "moeda", "ohlc", "okr", "painel", "pareto", "pie", "piramide", "pirulito", "pizza", "polar", "progress", "progress_bar", "progresso", "pyramid", "radar", "radial", "radial_bar", "radial_rings", "ranking", "rings", "risco", "riscos", "risk_matrix", "rosca", "sankey", "scatter", "selo", "sensibilidade", "shields", "solar", "sparkline", "spider", "sprints", "stacked_bar", "step", "step_line", "sunburst", "target", "teia", "ticker", "tornado", "treemap", "ufs", "velocimetro", "venn", "waffle", "waffle_100", "waterfall"]);
+  if (!TIPOS_VALIDOS.has(rawTipo)) {
+    return new Response(JSON.stringify({ ok: false, erro: 'tipo_invalido', error: `Tipo de gráfico inválido: '${rawTipo}'. Consulte /api/grafico/tipos para os tipos aceitos.`, tipo_invalido: rawTipo, tipos_validos: CATALOGO_GRAFICOS.map(t => t.tipo), catalogo: '/api/grafico/tipos' }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...CORS_HEADERS }
+    });
+  }
   const tema = (params.tema || url.searchParams.get('tema') || 'dark').toLowerCase();
   const paleta = (params.paleta || url.searchParams.get('paleta') || url.searchParams.get('cor') || 'emerald').toLowerCase();
   const corPrimaria = params.corPrimaria || url.searchParams.get('cor_hex') || null;
@@ -4774,6 +4726,7 @@ export async function handleRequest(request, env = {}, ctx = {}) {
       break;
 
     case 'bar':
+    case 'barra':
     case 'column':
     case 'coluna':
     case 'barras':
@@ -5069,7 +5022,7 @@ export async function handleRequest(request, env = {}, ctx = {}) {
     const statsVals = Array.isArray(valores) ? (Array.isArray(valores[0]) ? valores.flat() : valores) : [];
     const stats = calculateStats(statsVals);
     const dataUri = `data:image/svg+xml;utf8,${encodeURIComponent(svgOutput)}`;
-    const htmlEmbed = `<img src="https://ponte.ozpro.com.br/api/grafico?tipo=${encodeURIComponent(rawTipo)}&amp;tema=${encodeURIComponent(tema)}&amp;paleta=${encodeURIComponent(paleta)}" alt="${escapeXml(titulo || 'Gráfico Ponte APIs')}" style="max-width:100%;height:auto;display:block;" />`;
+    const htmlEmbed = `<img src="https://graficos-pro-api.maputo2.workers.dev/api/grafico?tipo=${encodeURIComponent(rawTipo)}&amp;tema=${encodeURIComponent(tema)}&amp;paleta=${encodeURIComponent(paleta)}" alt="${escapeXml(titulo || 'Gráfico Ponte APIs')}" style="max-width:100%;height:auto;display:block;" />`;
 
     return new Response(JSON.stringify({
       ok: true,
@@ -5149,6 +5102,306 @@ export async function handleRequest(request, env = {}, ctx = {}) {
       ...CORS_HEADERS
     }
   });
+}
+
+// export default definido pelo wrapper antiabuso (fim do arquivo)
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BX ANTIABUSO — wrapper (sem chave obrigatória, público só leitura, cache real)
+// - Cota por IP (cf-connecting-ip) em janela fixa de 60s; chave falsa/prefixo
+//   NÃO eleva; só secret env.API_KEY/PRO_KEY igual (tempo constante) eleva.
+//   Sem secret configurado, ninguém eleva. Bucket é sempre o IP.
+// - Cache de borda real (caches.default) p/ GET 200 com chave canônica
+//   (params ordenados, lixo de tracking/auth fora); HIT não consome cota.
+// - Métodos: GET/HEAD/OPTIONS + POST de cálculo (sem estado); resto 405.
+// - Tetos de URL/params/corpo/arrays/textos; cores/fonte em whitelist
+//   (fecha injeção em atributo/style do SVG); CSP sandbox no SVG/HTML.
+// ─────────────────────────────────────────────────────────────────────────────
+const BX_WINDOW_MS = 60000;
+const BX_PUBLIC_TOKENS = 300;
+const BX_ELEVATED_TOKENS = 1200;
+const BX_MAX_URL = 8192;
+const BX_MAX_PARAMS = 64;
+const BX_MAX_BODY = 32768;
+const BX_MAX_ITEMS = 200;
+const bxBuckets = new Map();
+
+function bxClientIp(request) {
+  return request.headers.get('cf-connecting-ip') || 'unknown';
+}
+function bxConstantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  let diff = a.length ^ b.length;
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) diff |= (a.charCodeAt(i % a.length) ^ b.charCodeAt(i % b.length));
+  return diff === 0;
+}
+function bxElevated(request, env) {
+  const key = (request.headers.get('x-api-key') || (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')).trim();
+  if (!key || !env) return false;
+  return bxConstantTimeEqual(key, env.API_KEY) || bxConstantTimeEqual(key, env.PRO_KEY);
+}
+function bxConsume(ip, cost, limit) {
+  const now = Date.now();
+  if (bxBuckets.size > 5000) {
+    for (const [k, v] of bxBuckets) if (now > v.resetAt) bxBuckets.delete(k);
+  }
+  const bucketKey = bxBuckets.size >= 10000 && !bxBuckets.has(ip) ? '__overflow__' : ip;
+  let entry = bxBuckets.get(bucketKey);
+  if (!entry || now > entry.resetAt) {
+    entry = { count: 0, resetAt: now + BX_WINDOW_MS };
+    bxBuckets.set(bucketKey, entry);
+  }
+  if (entry.count + cost > limit) {
+    return { ok: false, remaining: Math.max(0, limit - entry.count), retryAfter: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+  }
+  entry.count += cost;
+  return { ok: true, remaining: limit - entry.count, retryAfter: 0 };
+}
+
+const BX_COLOR_KEYS = /^(bg|fundo|background|cor_fundo|borda|border|border_color|cor_borda|cores|colors|palette_colors|custom_colors|cor|cor_primaria|cor_hex|cor_titulo|title_color|cor_subtitulo|subtitle_color|cor_grade|grid_color|cor_valores|value_color|cor_meta|meta_color|cor_media|media_color|bgLabel|corPrimaria)$/i;
+const BX_COLOR_TOKEN = /^(#[0-9a-f]{3,8}|[0-9a-f]{6}|transparent|none|auto|currentColor|[a-z]{3,20}|rgba?\(\s*[\d.,\s%]+\)|hsla?\(\s*[\d.,\s%deg]+\))$/i;
+function bxSanitizeColorValue(value) {
+  const tokens = String(value).split(',').map(s => s.trim()).filter(Boolean);
+  // rgba()/hsl() contêm vírgulas: se o valor inteiro é uma cor funcional, aceita inteiro
+  if (/^(rgba?|hsla?)\(/i.test(String(value).trim())) {
+    return BX_COLOR_TOKEN.test(String(value).trim()) ? String(value).trim() : null;
+  }
+  if (!tokens.length || tokens.length > 24) return null;
+  return tokens.every(t => BX_COLOR_TOKEN.test(t)) ? tokens.join(',') : null;
+}
+const BX_DATA_KEYS = new Set(['valores','labels','dados','candles','linha','linha_valores','anotacoes','annotations','pins','linhas_guia','guide_lines','cores','colors']);
+const BX_TEXT_KEYS = new Set(['titulo','subtitulo','rodape','footer','label','status','centro_texto','centroTexto','centro_valor','centroValor','simbolo','prefixo','prefix','sufixo','suffix','moeda','label_meta','meta_label','label_media','media_label','fonte_dados','source','creditos']);
+function bxSanitizeParamsObject(obj) {
+  // retorna {ok, params} — corta tipos errados e valores fora da whitelist
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === null || v === undefined) continue;
+    if (Array.isArray(v)) {
+      if (v.length > BX_MAX_ITEMS) return { ok: false, error: `Parâmetro ${k} excede ${BX_MAX_ITEMS} itens.` };
+      if (v.some(item => item !== null && typeof item === 'object' && JSON.stringify(item).length > 512)) {
+        return { ok: false, error: `Item de ${k} grande demais.` };
+      }
+      out[k] = v.map(item => (typeof item === 'string' ? item.slice(0, 200) : item));
+      continue;
+    }
+    if (typeof v === 'object') {
+      if (JSON.stringify(v).length > 8192) return { ok: false, error: `Parâmetro ${k} grande demais.` };
+      out[k] = v;
+      continue;
+    }
+    const s = String(v);
+    if (BX_COLOR_KEYS.test(k)) {
+      const clean = bxSanitizeColorValue(s);
+      if (clean !== null) out[k] = clean;
+      continue;
+    }
+    if (k === 'fonte' || k === 'font' || k === 'font_family' || k === 'fontFamily') {
+      if (/^[A-Za-z0-9 ,\-]{1,60}$/.test(s)) out[k] = s;
+      continue;
+    }
+    if (['tipo','formato','tema','paleta','chart'].includes(k)) {
+      if (typeof v !== 'string' || !/^[a-z0-9_\-]{1,40}$/i.test(s)) return { ok: false, error: `Parâmetro ${k} inválido.` };
+      out[k] = s;
+      continue;
+    }
+    if (BX_DATA_KEYS.has(k)) {
+      if (s.length > 4096) return { ok: false, error: `Parâmetro ${k} excede 4096 caracteres.` };
+      const items = s.split(/[,;]/).filter(Boolean);
+      if (items.length > BX_MAX_ITEMS) return { ok: false, error: `Parâmetro ${k} excede ${BX_MAX_ITEMS} itens.` };
+      out[k] = s;
+      continue;
+    }
+    if (BX_TEXT_KEYS.has(k)) { out[k] = s.slice(0, 200); continue; }
+    if (s.length > 512) return { ok: false, error: `Parâmetro ${k} excede 512 caracteres.` };
+    out[k] = v;
+  }
+  // series/datasets aninhados: teto de séries e pontos
+  for (const key of ['series','datasets']) {
+    const series = out[key];
+    if (Array.isArray(series)) {
+      if (series.length > 8) return { ok: false, error: `Máximo de 8 séries.` };
+      for (const serie of series) {
+        const vals = Array.isArray(serie) ? serie : (serie && serie.valores);
+        if (Array.isArray(vals) && vals.length > BX_MAX_ITEMS) return { ok: false, error: `Série excede ${BX_MAX_ITEMS} pontos.` };
+      }
+    }
+  }
+  return { ok: true, params: out };
+}
+
+const BX_ALLOWED_PATHS = new Set(['/', '/demo', '/estudio', '/index.html', '/api/grafico', '/api/graficos', '/grafico', '/graficos', '/api/chart', '/health', '/api/health']);
+function bxPathAllowed(pathname) {
+  const p = pathname.toLowerCase().replace(/\/$/, '') || '/';
+  if (BX_ALLOWED_PATHS.has(p)) return true;
+  return p.endsWith('/tipos') || p.endsWith('/catalogo') || p.endsWith('/ajuda');
+}
+function bxJsonError(status, error, extraHeaders = {}) {
+  return new Response(JSON.stringify({ ok: false, error }), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Access-Control-Allow-Origin': '*',
+      ...extraHeaders
+    }
+  });
+}
+function bxCacheKey(url, request) {
+  const params = [...url.searchParams.entries()]
+    .filter(([k]) => !/^utm_/i.test(k) && !['api_key','apikey','key','token','x-api-key','_','cb','cachebust'].includes(k.toLowerCase()))
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : (a[1] < b[1] ? -1 : 1)));
+  const variant = (request.headers.get('Accept') || '').includes('text/html') ? 'html' : 'api';
+  const keyUrl = new URL(url.origin + url.pathname.toLowerCase());
+  for (const [k, v] of params) keyUrl.searchParams.append(k, v);
+  keyUrl.searchParams.append('__bxv', variant + '-v2-tipo');
+  return new Request(keyUrl.toString(), { method: 'GET' });
+}
+function bxDecorate(response, { cacheState, limit, remaining } = {}) {
+  const headers = new Headers(response.headers);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  const ct = headers.get('Content-Type') || '';
+  if (ct.includes('image/svg+xml') || ct.includes('text/html')) {
+    headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
+  }
+  if (cacheState) headers.set('X-Edge-Cache', cacheState);
+  if (limit !== undefined) headers.set('X-RateLimit-Limit', String(limit));
+  if (remaining !== undefined) headers.set('X-RateLimit-Remaining', String(remaining));
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+export async function handleRequest(request, env = {}, ctx = {}) {
+  const url = new URL(request.url);
+  const method = request.method.toUpperCase();
+
+  if (method === 'OPTIONS') {
+    return new Response(null, {
+      status: 204,
+      headers: {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, HEAD, POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-api-key',
+        'Access-Control-Max-Age': '86400'
+      }
+    });
+  }
+  if (!['GET', 'HEAD', 'POST'].includes(method)) {
+    return bxJsonError(405, 'Método não permitido. API pública somente leitura (GET/HEAD) e POST de cálculo.', { Allow: 'GET, HEAD, POST, OPTIONS' });
+  }
+  if (request.url.length > BX_MAX_URL) return bxJsonError(414, 'URL longa demais.');
+  if (!bxPathAllowed(url.pathname)) return bxJsonError(404, 'Rota não encontrada. Use /api/grafico ou /tipos.');
+
+  const pathClean = url.pathname.toLowerCase().replace(/\/$/, '') || '/';
+  if (pathClean === '/health' || pathClean === '/api/health') {
+    if (method === 'POST') return bxJsonError(405, 'Método não permitido.', { Allow: 'GET, HEAD, OPTIONS' });
+    const body = method === 'HEAD' ? null : JSON.stringify({ ok: true, servico: 'graficos-pro-api', status: 'up' });
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=30, s-maxage=30', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' } });
+  }
+
+  // Sanitização de query (GET e POST)
+  const queryEntries = [...url.searchParams.entries()];
+  if (queryEntries.length > BX_MAX_PARAMS) return bxJsonError(400, `Máximo de ${BX_MAX_PARAMS} parâmetros.`);
+  const queryObj = {};
+  for (const [k, v] of queryEntries) queryObj[k] = v;
+  const cleanQuery = bxSanitizeParamsObject(queryObj);
+  if (!cleanQuery.ok) return bxJsonError(400, cleanQuery.error);
+
+  const isCatalog = pathClean.endsWith('/tipos') || pathClean.endsWith('/catalogo') || pathClean.endsWith('/ajuda') || url.searchParams.get('catalogo') === 'true';
+  const isStudio = ['/', '/demo', '/estudio', '/index.html'].includes(pathClean)
+    && (request.headers.get('Accept') || '').includes('text/html')
+    && !url.searchParams.has('tipo') && !url.searchParams.has('valores') && !url.searchParams.has('chart') && !url.searchParams.has('prompt');
+
+  // Cache real de borda (só GET): HIT não consome cota
+  const cache = (typeof caches !== 'undefined' && caches.default) ? caches.default : null;
+  let cacheKey = null;
+  if (method === 'GET' && cache) {
+    cacheKey = bxCacheKey(url, request);
+    try {
+      const hit = await cache.match(cacheKey);
+      if (hit) {
+        const etag = hit.headers.get('ETag');
+        if (etag && request.headers.get('If-None-Match') === etag) {
+          return bxDecorate(new Response(null, { status: 304, headers: { ETag: etag, 'Cache-Control': hit.headers.get('Cache-Control') || 'public, max-age=3600', 'Access-Control-Allow-Origin': '*' } }), { cacheState: 'HIT' });
+        }
+        return bxDecorate(hit, { cacheState: 'HIT' });
+      }
+    } catch (_) { /* cache indisponível: segue sem ele */ }
+  }
+
+  // Cota por IP (chave falsa não eleva; bucket sempre o IP)
+  const limit = bxElevated(request, env) ? BX_ELEVATED_TOKENS : BX_PUBLIC_TOKENS;
+  const formato = String(cleanQuery.params.formato || 'svg').toLowerCase();
+  const cost = method === 'POST' ? 5 : (formato === 'json' || formato === 'html' || formato === 'datauri' ? 2 : 1);
+  const rl = bxConsume(bxClientIp(request), cost, limit);
+  if (!rl.ok) {
+    return bxJsonError(429, `Limite de requisições excedido (${limit} tokens/minuto por IP). Tente novamente em ${rl.retryAfter}s.`, {
+      'Retry-After': String(rl.retryAfter),
+      'X-RateLimit-Limit': String(limit),
+      'X-RateLimit-Remaining': String(rl.remaining)
+    });
+  }
+
+  // Reconstrói a requisição sanitizada p/ o core
+  const cleanUrl = new URL(url.origin + url.pathname);
+  for (const [k, v] of Object.entries(cleanQuery.params)) cleanUrl.searchParams.set(k, String(v));
+  let coreRequest;
+  if (method === 'POST') {
+    const declared = Number(request.headers.get('Content-Length') || 0);
+    if (declared > BX_MAX_BODY) return bxJsonError(413, `Corpo excede ${BX_MAX_BODY} bytes.`);
+    const text = await request.text();
+    if (text.length > BX_MAX_BODY) return bxJsonError(413, `Corpo excede ${BX_MAX_BODY} bytes.`);
+    let bodyObj = {};
+    if (text.trim()) {
+      try { bodyObj = JSON.parse(text); } catch (_) { return bxJsonError(400, 'JSON inválido.'); }
+      if (!bodyObj || typeof bodyObj !== 'object' || Array.isArray(bodyObj)) return bxJsonError(400, 'Corpo deve ser um objeto JSON.');
+    }
+    const cleanBody = bxSanitizeParamsObject(bodyObj);
+    if (!cleanBody.ok) return bxJsonError(400, cleanBody.error);
+    coreRequest = new Request(cleanUrl.toString(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: request.headers.get('Accept') || '' },
+      body: JSON.stringify(cleanBody.params)
+    });
+  } else {
+    coreRequest = new Request(cleanUrl.toString(), {
+      method: 'GET',
+      headers: {
+        Accept: request.headers.get('Accept') || '',
+        'If-None-Match': request.headers.get('If-None-Match') || ''
+      }
+    });
+  }
+
+  let response;
+  try {
+    response = await handleRequestCore(coreRequest, env, ctx);
+  } catch (_) {
+    return bxJsonError(400, 'Parâmetros inválidos para gerar o gráfico.');
+  }
+
+  // Cache-Control verdadeiro em tudo que é público e determinístico
+  const headers = new Headers(response.headers);
+  if (response.status === 200 && method === 'GET') {
+    if (isCatalog || isStudio) headers.set('Cache-Control', 'public, max-age=300, s-maxage=3600, stale-while-revalidate=300');
+    else if (!headers.get('Cache-Control')) headers.set('Cache-Control', 'public, max-age=3600, s-maxage=86400, stale-while-revalidate=3600');
+  } else if (method === 'POST') {
+    headers.set('Cache-Control', 'no-store');
+  }
+  response = new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+
+  if (method === 'GET' && cache && cacheKey && response.status === 200) {
+    const toCache = bxDecorate(response.clone(), {});
+    // corpo cacheado sem headers de cota (não vaza remaining de outro cliente)
+    const put = cache.put(cacheKey, toCache).catch(() => {});
+    if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(put); else await put;
+  }
+
+  const decorated = bxDecorate(response, { cacheState: method === 'GET' ? 'MISS' : undefined, limit, remaining: rl.remaining });
+  if (method === 'HEAD') {
+    return new Response(null, { status: decorated.status, headers: decorated.headers });
+  }
+  return decorated;
 }
 
 export default {
