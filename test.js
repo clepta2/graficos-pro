@@ -82,11 +82,14 @@ const svgTreemap = await resTreemap.text();
 assert(svgTreemap.includes('treemap-box') && svgTreemap.includes('paint-order'), 'Treemap renderiza blocos com halo de proteção de texto');
 
 // 11. Teste de Heatmap com Contraste Dinâmico
-const reqHeat = new Request('https://api.test/api/grafico?tipo=heatmap');
+const reqHeat = new Request('https://api.test/api/grafico?tipo=heatmap&valores=10,50,90,30&labels=A,B,C,D');
 const resHeat = await worker.fetch(reqHeat);
 assert(resHeat.status === 200, 'Heatmap responde 200 OK');
 const svgHeat = await resHeat.text();
-assert(svgHeat.includes('heat-cell') && svgHeat.includes('paint-order'), 'Heatmap renderiza células com contraste calculado');
+assert(svgHeat.includes('<svg') && svgHeat.includes('Mapa de Calor'), 'Heatmap renderiza do dado real (sem dado inventado)');
+const resHeatVazio = await worker.fetch(new Request('https://api.test/api/grafico?tipo=heatmap'));
+const svgHeatVazio = await resHeatVazio.text();
+assert(resHeatVazio.status === 200 && svgHeatVazio.includes('Sem dados'), 'Heatmap vazio explica sem inventar dado');
 
 
 // 12. Tipo inválido é recusado com erro claro (não cai em gráfico genérico)

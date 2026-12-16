@@ -23,11 +23,11 @@ let frac = areas[0] / areas.reduce((a, b) => a + b, 0);
 ok(Math.abs(frac - 0.517) < 0.03, 'treemap area Pix ~51,7% (foi ' + (frac * 100).toFixed(1) + '%)');
 ok(texts(s).some(t => t.includes('R$ 1,5 mil (51,7%)')), 'treemap texto compacto pt-BR ' + texts(s));
 
-// funil ordenado desc, queda coerente
+// funil preserva a ordem das etapas recebidas, % da 1a etapa
 s = await svg({ ...base, tipo: 'funnel' });
 let ft = texts(s);
-ok(ft.indexOf('Pix') < ft.indexOf('Cartao') && ft.indexOf('Cartao') < ft.indexOf('Boleto'), 'funil ordem desc ' + ft);
-ok(ft.some(t => t.includes('(100,0%)')) && !ft.some(t => t.includes('-87%')), 'funil sem queda absurda');
+ok(ft.indexOf('Boleto') < ft.indexOf('Pix') && ft.indexOf('Pix') < ft.indexOf('Dinheiro') && ft.indexOf('Dinheiro') < ft.indexOf('Cartao'), 'funil preserva ordem das etapas ' + ft);
+ok(ft.some(t => t.includes('100,0% da 1ª')), 'funil % da 1a etapa ' + ft);
 
 // cascata generica: ultima categoria nao vira total
 s = await svg({ ...base, tipo: 'waterfall' });
