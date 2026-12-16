@@ -89,3 +89,6 @@ const svgHeat = await resHeat.text();
 assert(svgHeat.includes('heat-cell') && svgHeat.includes('paint-order'), 'Heatmap renderiza células com contraste calculado');
 
 console.log(`\n🎉 Todos os ${pass} testes do GraficosPro passaram com 100% de sucesso!`);
+
+// Texto, legenda e valores pt-BR (treemap proporcional, funil, cascata, pareto/pirulito, legenda multi)
+await import('./test-texto-legenda.mjs');
