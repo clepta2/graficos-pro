@@ -11,7 +11,7 @@ API pública que gera gráficos vetoriais **SVG** a partir de parâmetros na URL
 uma imagem `<img>`. Também inclui um estúdio visual no navegador e um SDK
 JavaScript (`graficos-pro.js`) no mesmo repositório.
 
-- **Host publicado:** https://graficos-pro-api.maputo2.workers.dev
+- **Host publicado:** https://graficos-pro-api.lukbras847.workers.dev
 - **Saúde:** `GET /health` → `{"ok":true,"servico":"graficos-pro-api","status":"up"}`
   (confirmado com HTTP 200 em 2026-12-15)
 - **Chave de API:** não é obrigatória. O uso público é só leitura/cálculo, com
@@ -20,43 +20,26 @@ JavaScript (`graficos-pro.js`) no mesmo repositório.
   `wrangler.toml`, `compatibility_date = "2026-10-01"`), sem dependências
   declaradas no `package.json`.
 
-## Estado publicado × código deste repositório
-
-O `worker.js` deste repositório está sincronizado com o Worker publicado e o
-SDK `graficos-pro.js` é o mesmo motor (paridade provada por `test-sdk.mjs`,
-que compara exports, catálogo e SVG de casos incluindo vazio honesto),
-incluindo a camada antiabuso (cota por IP, tetos de tamanho, validação de
-tipo/formato, escape de cores/textos no SVG, cabeçalhos de segurança, cache e
-a rota `/health`), o retorno `400 tipo_invalido` para tipo desconhecido e os
-ajustes de treemap proporcional, funil/cascata, moeda pt-BR, legenda
-multi-série e SVG responsivo. O `wrangler.toml` declara a observabilidade
-equivalente à do Worker publicado.
-
-> Merge neste repositório não é deploy. Antes de publicar a partir daqui,
-> confira a configuração da conta/bindings do Worker (por exemplo o binding
-> opcional `RATE_LIMITER`, que sem binding cai para a cota local por isolate,
-> nunca ilimitada) e valide o resultado no host publicado.
-
 ## Uso rápido
 
 Gráfico de área direto em HTML, sem JavaScript no cliente:
 
 ```html
 <img
-  src="https://graficos-pro-api.maputo2.workers.dev/api/grafico?tipo=area&labels=Jan,Fev,Mar,Abr&valores=30,50,45,70&tema=dark"
+  src="https://graficos-pro-api.lukbras847.workers.dev/api/grafico?tipo=area&labels=Jan,Fev,Mar,Abr&valores=30,50,45,70&tema=dark"
   width="600" height="320" alt="Gráfico de área" />
 ```
 
 O mesmo gráfico via `curl` (resposta `image/svg+xml`):
 
 ```bash
-curl "https://graficos-pro-api.maputo2.workers.dev/api/grafico?tipo=line&valores=35,52,48,65,78,95&labels=Jan,Fev,Mar,Abr,Mai,Jun"
+curl "https://graficos-pro-api.lukbras847.workers.dev/api/grafico?tipo=line&valores=35,52,48,65,78,95&labels=Jan,Fev,Mar,Abr,Mai,Jun"
 ```
 
 Cálculo via `POST` com JSON (sem estado, nada é gravado):
 
 ```bash
-curl -X POST "https://graficos-pro-api.maputo2.workers.dev/api/grafico" \
+curl -X POST "https://graficos-pro-api.lukbras847.workers.dev/api/grafico" \
   -H "Content-Type: application/json" \
   -d '{"tipo":"bar","labels":["Jan","Fev","Mar"],"valores":[100,-40,70],"titulo":"Exemplo"}'
 ```
@@ -64,7 +47,7 @@ curl -X POST "https://graficos-pro-api.maputo2.workers.dev/api/grafico" \
 Catálogo de tipos, paletas, temas e customizações (JSON):
 
 ```bash
-curl "https://graficos-pro-api.maputo2.workers.dev/api/grafico/tipos"
+curl "https://graficos-pro-api.lukbras847.workers.dev/api/grafico/tipos"
 ```
 
 ## Rotas
@@ -131,13 +114,13 @@ Exemplos:
 
 ```bash
 # Rosca com total central
-curl "https://graficos-pro-api.maputo2.workers.dev/api/grafico?tipo=donut&labels=A,B,C&valores=50,30,20"
+curl "https://graficos-pro-api.lukbras847.workers.dev/api/grafico?tipo=donut&labels=A,B,C&valores=50,30,20"
 
 # Velocímetro de meta
-curl "https://graficos-pro-api.maputo2.workers.dev/api/grafico?tipo=gauge&valor=78&min=0&max=100&titulo=Meta"
+curl "https://graficos-pro-api.lukbras847.workers.dev/api/grafico?tipo=gauge&valor=78&min=0&max=100&titulo=Meta"
 
 # JSON com estatísticas em vez de SVG puro
-curl "https://graficos-pro-api.maputo2.workers.dev/api/grafico?tipo=bar&valores=10,20,30&formato=json"
+curl "https://graficos-pro-api.lukbras847.workers.dev/api/grafico?tipo=bar&valores=10,20,30&formato=json"
 ```
 
 ## Limites antiabuso
